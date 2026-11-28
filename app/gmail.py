@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import base64
 import json
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from email import policy
 from email.header import Header, decode_header
@@ -158,12 +160,23 @@ def fetch(svc, message_id: str, my_address: str = "") -> IncomingEmail:
 
 # --------------------------------------------------------------------------- listing
 
+# Rule: the subject contains "hotel azur", whatever the case, accents or separator
+# ("Hôtel Azur", "HOTEL-AZUR", "hotelazur"…). Gmail pre-selects broadly, the code decides.
+SUBJECT_SEARCH = "{subject:azur subject:hotelazur subject:hôtelazur}"
+_HOTEL_AZUR = re.compile(r"hotel[\W_]*azur")
+
+
+def subject_matches(subject: str) -> bool:
+    text = unicodedata.normalize("NFKD", str(subject or "").casefold())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return bool(_HOTEL_AZUR.search(text))
+
+
 def inbox_query() -> str:
     custom = env("AZUR_GMAIL_QUERY")
     if custom:
         return custom
-    label = env("AZUR_GMAIL_LABEL", "Cas 2")
-    base = f'label:"{label}" -in:spam -in:trash -in:drafts' if label else "in:inbox -in:spam -in:trash -in:drafts"
+    base = f"{SUBJECT_SEARCH} -in:spam -in:trash -in:drafts"
     if flag("AZUR_TEST_MODE_ONLY"):
         markers = [m.strip().replace('"', "") for m in env("AZUR_TEST_BATCH_MARKER", "[TEST AZUR]").split("|") if m.strip()]
         return base + " {" + " ".join(f'subject:"{m}"' for m in markers) + "}"

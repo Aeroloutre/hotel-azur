@@ -9,16 +9,11 @@ import json
 from datetime import date
 
 from . import database, gmail
-from .agent import Draft, EmailInput, normalise, prepare
+from .agent import Draft, EmailInput, prepare
 from .config import env, flag
 from .quoting import quote_pdf
 
 DONE = {"IGNORE", "CLOTURE"}
-
-
-def _subject_allowed(subject: str) -> bool:
-    keywords = [normalise(k) for k in env("AZUR_SUBJECT_KEYWORDS", "hotel,azur").split(",") if k.strip()]
-    return not keywords or any(k in normalise(subject) for k in keywords)
 
 
 def _client_id(db, name: str, address: str) -> int:
@@ -70,7 +65,7 @@ def process_inbox(limit: int | None = None) -> dict:
             break
         try:
             email = gmail.fetch(svc, message_id, me)
-            if not _subject_allowed(email.subject) or (email.sender_email == me and not test_mode):
+            if not gmail.subject_matches(email.subject) or (email.sender_email == me and not test_mode):
                 result["skipped"] += 1
                 continue
             handled += 1

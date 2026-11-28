@@ -201,6 +201,11 @@ class FakeGmail:
     def inbox_query(self):
         return "label:test"
 
+    @staticmethod
+    def subject_matches(subject):
+        from app.gmail import subject_matches
+        return subject_matches(subject)
+
     def list_message_ids(self, svc, query):
         return [self.email.message_id]
 
@@ -241,3 +246,16 @@ class InboxTests(DbCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubjectRuleTests(unittest.TestCase):
+    def test_every_variant_of_hotel_azur_is_accepted(self):
+        from app.gmail import subject_matches
+        for subject in ["Hôtel Azur", "HOTEL AZUR", "hotel azur — séjour", "Re: [7A] Hôtel Azur : devis", "HÔTEL-AZUR",
+                        "hotelazur", "Hotel  Azur", "Fwd: Hôtel_Azur", "Réservation à l'hôtel azur pour mai", "hÔtEl AzUr"]:
+            self.assertTrue(subject_matches(subject), subject)
+
+    def test_subjects_without_hotel_azur_are_rejected(self):
+        from app.gmail import subject_matches
+        for subject in ["Hôtel Bellevue", "Azur Voyages", "Côte d'Azur hotel", "Newsletter", "", "Azur hôtel"]:
+            self.assertFalse(subject_matches(subject), subject)

@@ -52,7 +52,9 @@ Il faut un client OAuth « Application de bureau » (Google Cloud, API Gmail act
 .venv/bin/python scripts/gmail_auth.py
 ```
 
-Cette commande crée `token.json`. Droits demandés : lecture + brouillons, jamais l’envoi. Par défaut, seul le libellé Gmail `Cas 2` est lu ; en mode test (`AZUR_TEST_MODE_ONLY=TRUE`), seuls les objets qui contiennent `AZUR_TEST_BATCH_MARKER` sont traités. Le traitement se lance avec le bouton **Analyser les nouveaux emails**.
+Cette commande crée `token.json`. Droits demandés : lecture + brouillons, jamais l’envoi.
+
+**Quels emails sont traités ?** Tous ceux dont l’objet contient « hotel azur », quelles que soient les majuscules, les accents ou le séparateur (« Hôtel Azur », « HOTEL-AZUR », « hotelazur »…), hors spam, corbeille et emails envoyés par la boîte. Hors mode test, seuls les 30 derniers jours sont regardés. En mode test (`AZUR_TEST_MODE_ONLY=TRUE`), l’objet doit en plus contenir `AZUR_TEST_BATCH_MARKER`. Le traitement se lance avec le bouton **Analyser les nouveaux emails**.
 
 ## Déployer sur Vercel
 
@@ -81,7 +83,7 @@ Cette commande crée `token.json`. Droits demandés : lecture + brouillons, jama
    | `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` | sortie de l’étape 2 |
    | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | sortie de l’étape 1 |
    | `AZUR_SESSION_SECRET` | une longue chaîne aléatoire |
-   | `AZUR_GMAIL_LABEL`, `AZUR_TEST_MODE_ONLY`, `AZUR_TEST_BATCH_MARKER` | comme dans `.env` |
+   | `AZUR_TEST_MODE_ONLY`, `AZUR_TEST_BATCH_MARKER` | comme dans `.env` |
    | `AZUR_SETUP_CODE` | seulement si la base Turso est vide (création du premier compte) |
 
 4. Deploy. On se connecte avec le même compte qu’en local.
