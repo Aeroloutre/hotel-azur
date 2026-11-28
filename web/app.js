@@ -263,3 +263,5 @@ $("resRoom").addEventListener("change",()=>{$("resCapacityHint").textContent=$("
 const menuTitles={"restaurant-fr":"Carte du restaurant","restaurant-en":"Restaurant menu","spa-fr":"Carte du spa","spa-en":"Spa menu"};
 document.querySelectorAll("[data-menu-pdf]").forEach(button=>button.addEventListener("click",()=>{const id=button.dataset.menuPdf,url="/api/hotel-documents/"+id;document.querySelectorAll("[data-menu-pdf]").forEach(item=>item.classList.toggle("active",item===button));$("menuPdfTitle").textContent=menuTitles[id];$("menuPdfViewer").src=url;$("openMenuPdf").href=url;}));
 boot();
+// Hotel menus are folded by default; the PDF loads on first opening.
+$("hotelMenus")?.addEventListener("toggle",()=>{const viewer=$("menuPdfViewer");if($("hotelMenus").open&&viewer&&!viewer.getAttribute("src"))viewer.src=viewer.dataset.src;});
