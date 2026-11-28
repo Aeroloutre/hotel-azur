@@ -15,3 +15,6 @@ __pycache__/
 .DS_Store
 # old Apps Script version (contains real addresses) — kept locally only
 docs/reference_v5_5/
+
+# env file to import into Vercel (secrets)
+vercel.env
