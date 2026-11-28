@@ -1,0 +1,11 @@
+.env
+credentials.json
+token.json
+client_secret*.json
+data/
+docs/
+tests/
+scripts/
+.venv/
+Dockerfile
+docker-compose.yml

@@ -1,0 +1,228 @@
+"""Email agent pipeline with a scripted LLM (no network, no Gmail)."""
+from __future__ import annotations
+
+import io
+import json
+import os
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from app import agent, database, inbox, llm
+from app.agent import EmailInput
+
+TODAY = date(2026, 11, 28)
+
+
+def analysis(**overrides) -> dict:
+    base = {"is_hotel_related": True, "language": "fr", "client_name": "Camille", "intent": "DEMANDE_DEVIS",
+            "summary": "Demande de séjour", "priority": "NORMALE", "tone": "neutre", "arrival": "2027-01-10",
+            "departure": "2027-01-13", "adults": 2, "children": 0, "children_ages": [], "infants": 0, "rooms": 1,
+            "room_type": "STANDARD", "breakfast": None, "parking_spaces": 0, "group_or_event": False,
+            "accessibility_need": False, "offer_requested": None, "questions": [], "special_requests": [],
+            "wants_spa_menu": False, "wants_restaurant_menu": False, "missing": [], "needs_human": False, "human_reason": ""}
+    base.update(overrides)
+    return base
+
+
+class ScriptedLLM:
+    """Returns the analysis for JSON calls and the queued replies for writer calls."""
+
+    def __init__(self, data: dict, replies: list[str]):
+        self.data, self.replies, self.writer_calls = data, list(replies), []
+
+    def chat_json(self, messages, purpose="analyzer", timeout=90):
+        return dict(self.data), "fake/analyzer"
+
+    def chat(self, messages, purpose="writer", json_mode=False, temperature=0.4, timeout=90):
+        self.writer_calls.append(messages)
+        return self.replies.pop(0), "fake/writer"
+
+
+class DbCase(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {"AZUR_DB_PATH": str(Path(self.temp.name) / "t.sqlite3")})
+        self.env.start()
+        database.initialize()
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
+    def run_agent(self, data: dict, replies: list[str], body: str = "Bonjour, une Standard du 10 au 13 janvier pour 2 adultes ?"):
+        fake = ScriptedLLM(data, replies)
+        with patch.object(llm, "chat_json", fake.chat_json), patch.object(llm, "chat", fake.chat):
+            draft = agent.prepare(EmailInput("Séjour janvier", body, "Camille", "camille@example.com"), TODAY)
+        return draft, fake
+
+
+class AgentTests(DbCase):
+    def test_complete_request_gets_exact_quote_and_pdf(self):
+        draft, fake = self.run_agent(analysis(), ["Bonjour Camille,\n\nVotre séjour de trois nuits en Standard revient à 375 € taxe de séjour comprise. Le devis est en pièce jointe.\n\nL’équipe de réception"])
+        option = draft.facts["stay_check"]["options"][0]
+        self.assertEqual(option["total"], "375 €")  # 3 × 120 € + 2 adults × 3 nights × 2,50 €
+        self.assertEqual(option["taxe_de_sejour"], "15 €")
+        self.assertTrue(draft.quote_id)
+        self.assertTrue(draft.attachments[0][0].startswith("Devis_AZ-") and draft.attachments[0][1].startswith(b"%PDF"))
+        self.assertEqual(draft.issues, [])
+        self.assertEqual(len(fake.writer_calls), 1)
+        with database.connect() as db:
+            self.assertEqual(db.execute("SELECT total_cents FROM quotes").fetchone()["total_cents"], 37500)
+
+    def test_invented_amount_triggers_one_rewrite_with_the_reason(self):
+        draft, fake = self.run_agent(analysis(), [
+            "Bonjour,\n\nLe séjour vous coûtera 340 € et le devis est ci-joint.\n\nBien à vous",
+            "Bonjour,\n\nLe séjour revient à 375 € ; le devis est ci-joint.\n\nBien à vous"])
+        self.assertEqual(len(fake.writer_calls), 2)
+        self.assertIn("340 €", fake.writer_calls[1][-1]["content"])
+        self.assertEqual(draft.issues, [])
+        self.assertIn("375 €", draft.reply)
+
+    def test_booking_confirmation_and_fake_attachment_are_flagged(self):
+        reply = "Bonjour,\n\nVotre réservation est confirmée, vous trouverez le récapitulatif ci-joint.\n\nCordialement"
+        draft, _ = self.run_agent(analysis(arrival=None, departure=None, intent="INFORMATION"), [reply, reply])
+        joined = " ".join(draft.issues)
+        self.assertIn("confirmer une réservation", joined)
+        self.assertIn("pièce jointe", joined)
+
+    def test_off_topic_email_gets_no_draft(self):
+        draft, fake = self.run_agent(analysis(is_hotel_related=False), [])
+        self.assertTrue(draft.skip)
+        self.assertEqual(fake.writer_calls, [])
+
+    def test_without_category_every_fitting_category_is_priced_and_no_quote_is_saved(self):
+        draft, _ = self.run_agent(analysis(room_type=None, rooms=None), ["Bonjour,\n\nPlusieurs options s'offrent à vous, de 375 € à 735 €.\n\nÀ bientôt"])
+        options = draft.facts["stay_check"]["options"]
+        self.assertEqual([o["categorie"] for o in options], ["Standard", "Supérieure", "Suite Vue Mer"])
+        self.assertIsNone(draft.quote_id)
+        self.assertEqual(draft.issues, [])
+
+    def test_family_of_four_is_offered_two_rooms_or_a_suite(self):
+        draft, _ = self.run_agent(analysis(room_type=None, rooms=None, adults=2, children=2), ["Bonjour,\n\nVoici nos options pour votre famille.\n\nÀ bientôt"])
+        rooms = {o["categorie"]: o["chambres"] for o in draft.facts["stay_check"]["options"]}
+        self.assertEqual(rooms, {"Standard": 2, "Supérieure": 2, "Suite Vue Mer": 1})
+
+    def test_full_category_returns_alternatives_and_no_quote(self):
+        with database.connect() as db:
+            db.execute("INSERT INTO reservations(public_id,arrival,departure,room_type,rooms,status) VALUES('FULL','2027-01-09','2027-01-15','STANDARD',30,'CONFIRMEE')")
+        draft, _ = self.run_agent(analysis(), ["Bonjour,\n\nLa catégorie Standard est complète ; je vous propose une Supérieure.\n\nCordialement"])
+        option = draft.facts["stay_check"]["options"][0]
+        self.assertFalse(option["disponible"])
+        self.assertTrue(option["alternatives"])
+        self.assertIsNone(draft.quote_id)
+
+    def test_group_request_goes_to_a_human_without_automatic_quote(self):
+        draft, _ = self.run_agent(analysis(rooms=12, adults=24, group_or_event=True), ["Bonjour,\n\nNotre équipe prépare une proposition sur mesure pour votre séminaire.\n\nCordialement"])
+        self.assertIn("groupe", draft.facts["stay_check"])
+        self.assertTrue(draft.analysis["needs_human"])
+        self.assertIsNone(draft.quote_id)
+
+    def test_fourth_night_is_offered_in_low_season_for_individuals(self):
+        draft, _ = self.run_agent(analysis(room_type="SUITE_VUE_MER", departure="2027-01-14", adults=2),
+                                  ["Bonjour,\n\nPour quatre nuits, la quatrième vous est offerte.\n\nCordialement"])
+        option = draft.facts["stay_check"]["options"][0]
+        self.assertEqual(option["remise_quatrieme_nuit"], "240 €")
+
+    def test_spa_menu_is_attached_in_the_client_language(self):
+        draft, _ = self.run_agent(analysis(arrival=None, departure=None, intent="SPA", language="en", wants_spa_menu=True),
+                                  ["Hello,\n\nPlease find our spa menu attached; treatments are open from age 16.\n\nKind regards"])
+        self.assertEqual([name for name, _ in draft.attachments], ["Hotel_Azur_Carte_Spa_EN.pdf"])
+        self.assertEqual(draft.issues, [])
+
+
+class CheckTests(unittest.TestCase):
+    def test_amounts_from_facts_or_client_email_are_allowed(self):
+        email = EmailInput("s", "Notre budget est de 1 500 €.")
+        facts = {"total": "1 234,50 €"}
+        self.assertEqual(agent.check("Bonjour, le total est de 1 234,50 €, dans votre budget de 1 500 €. Merci beaucoup !", facts, [], email), [])
+        self.assertTrue(agent.check("Bonjour, le total est de 1 300 € pour votre séjour, merci beaucoup !", facts, [], email))
+
+    def test_promise_to_confirm_later_is_not_a_confirmation(self):
+        email = EmailInput("s", "b")
+        self.assertEqual(agent.check("Notre équipe vous confirmera la réservation dès réception de votre accord, avec plaisir.", {}, [], email), [])
+
+
+class ProviderFallbackTests(unittest.TestCase):
+    def test_quota_error_falls_back_to_next_provider(self):
+        calls = []
+
+        def fake_post(provider, payload, timeout):
+            calls.append(provider.name)
+            if provider.name == "gemini":
+                raise HTTPError("u", 429, "quota", {}, io.BytesIO(b"RESOURCE_EXHAUSTED"))
+            return {"choices": [{"message": {"content": "Bonjour !"}}]}
+
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "k", "GROQ_API_KEY": "k", "AZUR_LLM_PROVIDERS": "gemini,groq"}), \
+                patch.object(llm, "_post", fake_post):
+            text, used = llm.chat([{"role": "user", "content": "x"}])
+        self.assertEqual((text, calls), ("Bonjour !", ["gemini", "groq"]))
+        self.assertTrue(used.startswith("groq/"))
+
+    def test_no_key_gives_a_clear_message(self):
+        with patch.dict(os.environ, {"AZUR_LLM_PROVIDERS": "gemini,groq", "GEMINI_API_KEY": "", "GROQ_API_KEY": ""}):
+            with self.assertRaisesRegex(llm.LLMUnavailable, "GEMINI_API_KEY"):
+                llm.chat([{"role": "user", "content": "x"}])
+
+    def test_json_is_extracted_from_fenced_output(self):
+        self.assertEqual(llm.parse_json('```json\n{"a": 1}\n```'), {"a": 1})
+
+
+class FakeGmail:
+    """In-memory stand-in for the gmail module used by inbox.process_inbox."""
+
+    def __init__(self, email):
+        self.email, self.drafts = email, {}
+
+    def service(self):
+        return self
+
+    def my_address(self, svc):
+        return "hotel@example.com"
+
+    def inbox_query(self):
+        return "label:test"
+
+    def list_message_ids(self, svc, query):
+        return [self.email.message_id]
+
+    def fetch(self, svc, message_id, me=""):
+        return self.email
+
+    def draft_exists(self, svc, draft_id):
+        return draft_id in self.drafts
+
+    def save_draft(self, svc, email, text, attachments, draft_id=None):
+        draft_id = draft_id or f"d{len(self.drafts) + 1}"
+        self.drafts[draft_id] = (text, [name for name, _ in attachments])
+        return draft_id
+
+
+class InboxTests(DbCase):
+    def test_draft_is_created_once_and_request_is_recorded(self):
+        from app.gmail import IncomingEmail
+        email = IncomingEmail("m1", "t1", "<m1@x>", "Hôtel Azur — séjour", "Camille", "camille@example.com",
+                              "camille@example.com", "Une Standard du 10 au 13 janvier pour 2 adultes ?")
+        fake_gmail = FakeGmail(email)
+        fake_llm = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nVoici votre devis de 375 €, en pièce jointe.\n\nL’équipe"])
+        with patch.object(inbox, "gmail", fake_gmail), patch.object(llm, "chat_json", fake_llm.chat_json), \
+                patch.object(llm, "chat", fake_llm.chat):
+            first = inbox.process_inbox()
+            second = inbox.process_inbox()
+        self.assertEqual((first["created"], first["drafts"], first["errors"]), (1, 1, []))
+        self.assertEqual((second["drafts"], second["skipped"]), (0, 1))
+        self.assertEqual(len(fake_gmail.drafts), 1)
+        text, names = fake_gmail.drafts["d1"]
+        self.assertIn("375 €", text)
+        self.assertTrue(names[0].startswith("Devis_AZ-"))
+        with database.connect() as db:
+            row = db.execute("SELECT status,client_id,analysis_json FROM requests").fetchone()
+        self.assertEqual(row["status"], "A_VALIDER")
+        self.assertEqual(json.loads(row["analysis_json"])["models"]["writer"], "fake/writer")
+
+
+if __name__ == "__main__":
+    unittest.main()

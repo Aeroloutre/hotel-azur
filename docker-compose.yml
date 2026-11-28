@@ -1,0 +1,13 @@
+services:
+  hotel-azur:
+    build: .
+    env_file: .env
+    environment:
+      AZUR_DB_PATH: /app/data/hotel_azur.sqlite3
+      AZUR_GMAIL_TOKEN: /app/token.json
+    ports:
+      - "127.0.0.1:8765:8765"   # dashboard reachable from this computer only
+    volumes:
+      - ./data:/app/data
+      - ./token.json:/app/token.json:ro
+    restart: unless-stopped

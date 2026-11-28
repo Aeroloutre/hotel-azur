@@ -1,0 +1,17 @@
+# secrets
+.env
+credentials.json
+token.json
+client_secret*.json
+# local data (customer emails, accounts, quotes)
+data/
+# tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.vercel/
+.DS_Store
+# old Apps Script version (contains real addresses) — kept locally only
+docs/reference_v5_5/
