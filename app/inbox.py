@@ -35,9 +35,9 @@ def _attachments_for(request) -> list[tuple[str, bytes]]:
             files.append((f"Devis_{quote['public_id']}.pdf", pdf))
     analysis = json.loads(request["analysis_json"] or "{}")
     english = analysis.get("language", "fr") != "fr"
-    for wanted, base in (("wants_spa_menu", "Hotel_Azur_Carte_Spa"), ("wants_restaurant_menu", "Hotel_Azur_Carte_Restaurant")):
+    for mention, base in (("mentions_spa", "Hotel_Azur_Carte_Spa"), ("mentions_restaurant", "Hotel_Azur_Carte_Restaurant")):
         path = DOCUMENTS / f"{base}{'_EN' if english else ''}.pdf"
-        if analysis.get(wanted) and path.is_file():
+        if analysis.get(mention) and path.is_file():
             files.append((path.name, path.read_bytes()))
     return files
 

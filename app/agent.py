@@ -87,7 +87,7 @@ def analyse(email: EmailInput, today: date) -> tuple[dict, str]:
     data["language"] = str(data.get("language") or "fr")[:5].lower()
     data["intent"] = str(data.get("intent") or "AUTRE").upper()
     data["priority"] = str(data.get("priority") or "NORMALE").upper()
-    for key in ("questions", "special_requests", "missing", "children_ages"):
+    for key in ("questions", "special_requests", "missing"):
         if not isinstance(data.get(key), list):
             data[key] = []
     if data.get("room_type") not in ROOM_TYPES:
@@ -158,9 +158,8 @@ def _price(category: str, arrival: str, departure: str, analysis: dict, audience
     options = result["pricing"].get("offer_options", {})
     fourth = options.get("FOURTH_NIGHT", {}).get("eligible")
     upgrade = options.get("UPGRADE", {}).get("eligible")
-    wanted = analysis.get("offer_requested")
-    choice = wanted if wanted in ("FOURTH_NIGHT", "UPGRADE") and options.get(wanted, {}).get("eligible") else \
-        "FOURTH_NIGHT" if fourth and not upgrade else "NONE"
+    # 4th night applied when it is the only advantage; if both apply, the client chooses
+    choice = "FOURTH_NIGHT" if fourth and not upgrade else "NONE"
     if choice != "NONE":
         result = price_stay(category, arrival, departure, rooms, adults, children, offer_choice=choice, **kwargs)
     result["both_offers"] = bool(fourth and upgrade and choice == "NONE")
@@ -189,6 +188,8 @@ def _periods(analysis: dict, today: date) -> tuple[list[tuple[str, str]], str | 
 
 def stay_check(analysis: dict, today: date) -> tuple[dict | None, list[dict]]:
     """Availability and exact prices for each requested period × category. Returns (facts, quotes_to_attach)."""
+    if not analysis.get("wants_room_quote"):  # quotes only when the client asks about rooms
+        return None, []
     periods, problem = _periods(analysis, today)
     if not periods:
         return ({"probleme": problem} if problem else None), []
@@ -232,14 +233,11 @@ def stay_check(analysis: dict, today: date) -> tuple[dict | None, list[dict]]:
                                       "condition": "selon disponibilité confirmée par l'équipe"},
                     "regle": "au choix du client, non cumulables"}
             options.append(option)
-            if len(categories) == 1 and (analysis.get("room_type") or considered):
+            if len(quotes) < 3:  # rooms asked → a quote PDF for each priced option (3 at most)
                 quotes.append({"result": result, "rooms": rooms, "arrival": arrival, "departure": departure, "option": option})
     facts["options"] = options
     if audience == "GROUPE":
         facts["groupe"] = "tarif groupe : pas d'offre « 4e nuit offerte » (réservée aux séjours individuels)"
-    if analysis.get("accessibility_need"):
-        facts["accessibilite"] = "chambre accessible à confirmer par l'équipe avant toute proposition ferme"
-        analysis["needs_human"] = True
     return facts, quotes
 
 
@@ -253,8 +251,8 @@ def build_facts(analysis: dict, today: date, settings: dict | None = None) -> tu
         facts["missing"] = analysis["missing"]
     attachments: list[tuple[str, bytes]] = []
     english = analysis.get("language") != "fr"
-    for wanted, base in (("wants_spa_menu", "Hotel_Azur_Carte_Spa"), ("wants_restaurant_menu", "Hotel_Azur_Carte_Restaurant")):
-        if analysis.get(wanted):
+    for mention, base in (("mentions_spa", "Hotel_Azur_Carte_Spa"), ("mentions_restaurant", "Hotel_Azur_Carte_Restaurant")):
+        if analysis.get(mention):
             path = DOCUMENTS / f"{base}{'_EN' if english else ''}.pdf"
             if path.is_file():
                 attachments.append((path.name, path.read_bytes()))
@@ -298,8 +296,6 @@ _CONFIRMATION = re.compile(
     r"|(booking|reservation|room)\s+(is|has been)\s+(now\s+)?(confirmed|secured|blocked|guaranteed)"
     r"|we have (reserved|booked|blocked|secured)", re.I)
 _ATTACHMENT = re.compile(r"ci-joint|ci-jointe|en pi[èe]ce jointe|joint à (ce|cet)|attached|enclosed|adjunt|anbei|in allegato|en annexe", re.I)
-_STOCK_PHRASES = re.compile(r"n['’]h[ée]sitez pas|(nous restons|je reste|restant)\s+à votre (enti[èe]re )?(disposition|[ée]coute)"
-                            r"|(do not|don['’]t) hesitate|remain at your (full )?disposal", re.I)
 _PLACEHOLDER = re.compile(r"\[[^\]\n]{2,40}\]|\bX{3,}\b|<[A-Z_ ]{3,}>")
 
 
@@ -330,13 +326,7 @@ def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInpu
         issues.append("La réponse annonce une pièce jointe alors qu'aucune n'est jointe.")
     if _PLACEHOLDER.search(reply):
         issues.append("La réponse contient un champ à compléter entre crochets ou un espace réservé.")
-    stock = _STOCK_PHRASES.search(reply)
-    if stock:
-        issues.append(f"{STYLE} formule toute faite à remplacer par une phrase naturelle et propre à ce client : « {stock.group(0)} ».")
     return issues
-
-
-STYLE = "Style :"
 
 
 # --------------------------------------------------------------------------- orchestration
@@ -368,8 +358,7 @@ def prepare(email: EmailInput, today: date | None = None, request_id: int | None
     issues = check(reply, facts, names, email)
     if issues:
         reply, writer_model = write(email, analysis, facts, names, hotel_name, location, feedback=issues, previous=reply)
-        # After one rewrite, style remarks no longer block: only reliability issues go to the human.
-        issues = [i for i in check(reply, facts, names, email) if not i.startswith(STYLE)]
+        issues = check(reply, facts, names, email)
     analysis["models"]["writer"] = writer_model
     draft.reply, draft.attachments, draft.issues, draft.facts = reply, attachments, issues, facts
     return draft

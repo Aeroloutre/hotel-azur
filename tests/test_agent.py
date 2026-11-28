@@ -18,12 +18,12 @@ TODAY = date(2026, 11, 28)
 
 
 def analysis(**overrides) -> dict:
-    base = {"is_hotel_related": True, "language": "fr", "client_name": "Camille", "intent": "DEMANDE_DEVIS",
-            "summary": "Demande de séjour", "priority": "NORMALE", "tone": "neutre", "arrival": "2027-01-10",
-            "departure": "2027-01-13", "adults": 2, "children": 0, "children_ages": [], "infants": 0, "rooms": 1,
+    base = {"is_hotel_related": True, "language": "fr", "client_name": "Camille", "intent": "DEVIS",
+            "summary": "Demande de séjour", "priority": "NORMALE", "arrival": "2027-01-10",
+            "departure": "2027-01-13", "adults": 2, "children": 0, "infants": 0, "rooms": 1,
             "room_type": "STANDARD", "breakfast": None, "parking_spaces": 0, "group_or_event": False,
-            "accessibility_need": False, "offer_requested": None, "questions": [], "special_requests": [],
-            "wants_spa_menu": False, "wants_restaurant_menu": False, "missing": [], "needs_human": False, "human_reason": ""}
+            "questions": [], "special_requests": [], "mentions_spa": False, "mentions_restaurant": False,
+            "missing": [], "needs_human": False, "wants_room_quote": True}
     base.update(overrides)
     return base
 
@@ -94,11 +94,11 @@ class AgentTests(DbCase):
         self.assertTrue(draft.skip)
         self.assertEqual(fake.writer_calls, [])
 
-    def test_without_category_every_fitting_category_is_priced_and_no_quote_is_saved(self):
+    def test_without_category_every_fitting_category_is_priced_with_its_quote(self):
         draft, _ = self.run_agent(analysis(room_type=None, rooms=None), ["Bonjour,\n\nPlusieurs options s'offrent à vous, de 375 € à 735 €.\n\nÀ bientôt"])
         options = draft.facts["stay_check"]["options"]
         self.assertEqual([o["categorie"] for o in options], ["Standard", "Supérieure", "Suite Vue Mer"])
-        self.assertIsNone(draft.quote_id)
+        self.assertEqual(len([n for n, _ in draft.attachments if n.startswith("Devis_")]), 3)  # one quote per option
         self.assertEqual(draft.issues, [])
 
     def test_family_of_four_is_offered_two_rooms_or_a_suite(self):
@@ -142,8 +142,18 @@ class AgentTests(DbCase):
         self.assertNotIn("remise_quatrieme_nuit", option)
         self.assertTrue(draft.quote_id)
 
+    def test_no_quote_when_the_client_does_not_ask_about_rooms(self):
+        draft, _ = self.run_agent(analysis(wants_room_quote=False, mentions_spa=True), ["Bonjour,\n\nVoici la carte du spa, en pièce jointe.\n\nL'équipe de réception"])
+        self.assertNotIn("stay_check", draft.facts)
+        self.assertEqual([n for n, _ in draft.attachments], ["Hotel_Azur_Carte_Spa.pdf"])
+
+    def test_restaurant_mention_attaches_the_restaurant_menu(self):
+        draft, _ = self.run_agent(analysis(arrival=None, departure=None, intent="INFORMATION", mentions_restaurant=True),
+                                  ["Bonjour,\n\nLe restaurant vous accueille le soir, la carte est jointe.\n\nL'équipe de réception"])
+        self.assertEqual([name for name, _ in draft.attachments], ["Hotel_Azur_Carte_Restaurant.pdf"])
+
     def test_spa_menu_is_attached_in_the_client_language(self):
-        draft, _ = self.run_agent(analysis(arrival=None, departure=None, intent="SPA", language="en", wants_spa_menu=True),
+        draft, _ = self.run_agent(analysis(arrival=None, departure=None, intent="SPA", language="en", mentions_spa=True),
                                   ["Hello,\n\nPlease find our spa menu attached; treatments are open from age 16.\n\nKind regards"])
         self.assertEqual([name for name, _ in draft.attachments], ["Hotel_Azur_Carte_Spa_EN.pdf"])
         self.assertEqual(draft.issues, [])
