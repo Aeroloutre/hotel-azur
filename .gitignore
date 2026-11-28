@@ -18,3 +18,4 @@ docs/reference_v5_5/
 
 # env file to import into Vercel (secrets)
 vercel.env
+turso.env

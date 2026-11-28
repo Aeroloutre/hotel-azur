@@ -1,6 +1,6 @@
 """Copy the local SQLite database (account, reservations, history, requests) into Turso.
 
-    TURSO_DATABASE_URL=... TURSO_AUTH_TOKEN=... python scripts/push_db_to_turso.py
+    python scripts/push_db_to_turso.py      # reads TURSO_DATABASE_URL / TURSO_AUTH_TOKEN from turso.env
 
 Rows with the same primary key are replaced, so it can be run again safely.
 """
@@ -11,11 +11,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+# Credentials live in turso.env (gitignored) so the local app keeps using its SQLite file.
+turso_env = ROOT / "turso.env"
+if turso_env.exists():
+    for line in turso_env.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            if value.strip():
+                os.environ[key.strip()] = value.strip().strip('"').strip("'")
 local_path = Path(os.getenv("AZUR_DB_PATH", "data/hotel_azur.sqlite3"))
 local_path = local_path if local_path.is_absolute() else ROOT / local_path
 
 if not os.getenv("TURSO_DATABASE_URL"):
-    sys.exit("Renseigne TURSO_DATABASE_URL et TURSO_AUTH_TOKEN.")
+    sys.exit("Colle TURSO_DATABASE_URL et TURSO_AUTH_TOKEN dans turso.env.")
 
 from app import database  # noqa: E402  (remote mode because TURSO_DATABASE_URL is set)
 
