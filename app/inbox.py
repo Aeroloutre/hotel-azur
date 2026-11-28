@@ -39,6 +39,9 @@ def _attachments_for(request) -> list[tuple[str, bytes]]:
         path = DOCUMENTS / f"{base}{'_EN' if english else ''}.pdf"
         if analysis.get(mention) and path.is_file():
             files.append((path.name, path.read_bytes()))
+    from .agent import ROOMS_PDF, room_choice_unclear
+    if room_choice_unclear(analysis) and (DOCUMENTS / ROOMS_PDF).is_file():
+        files.append((ROOMS_PDF, (DOCUMENTS / ROOMS_PDF).read_bytes()))
     return files
 
 

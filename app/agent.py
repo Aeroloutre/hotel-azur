@@ -256,7 +256,20 @@ def build_facts(analysis: dict, today: date, settings: dict | None = None) -> tu
             path = DOCUMENTS / f"{base}{'_EN' if english else ''}.pdf"
             if path.is_file():
                 attachments.append((path.name, path.read_bytes()))
+    if room_choice_unclear(analysis):
+        facts["choix_chambre"] = "Catégorie pas claire : joindre le détail des chambres et demander laquelle le client souhaite."
+        path = DOCUMENTS / ROOMS_PDF
+        if path.is_file():
+            attachments.append((path.name, path.read_bytes()))
     return facts, quotes, attachments
+
+
+ROOMS_PDF = "Hotel_Azur_Categories_Chambres.pdf"
+
+
+def room_choice_unclear(analysis: dict) -> bool:
+    """The client wants a room but has not picked one single category."""
+    return bool(analysis.get("wants_room_quote")) and not analysis.get("room_type")
 
 
 # --------------------------------------------------------------------------- 3. write

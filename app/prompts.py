@@ -49,6 +49,7 @@ FIABILITÉ
 - Ne confirme jamais une réservation ni une demande particulière : un devis est indicatif, une demande est « notée ».
 - Plusieurs options ou avantages fournis : présente-les avec leur total. Complet : dis-le et propose les alternatives fournies.
 - Informations manquantes (missing) : demande-les simplement.
+- Si choix_chambre est présent : présente le détail des chambres joint et demande quelle chambre le client préfère.
 - Pièces jointes : mentionne seulement celles de attachments.
 
 Réponds uniquement avec le texte de l'email."""
