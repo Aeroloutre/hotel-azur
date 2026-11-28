@@ -127,6 +127,21 @@ class AgentTests(DbCase):
         option = draft.facts["stay_check"]["options"][0]
         self.assertEqual(option["remise_quatrieme_nuit"], "240 €")
 
+    def test_two_possible_periods_are_both_priced_with_one_quote_each(self):
+        data = analysis(arrival="2027-07-04", departure="2027-07-07", other_date_options=[{"arrival": "2027-07-11", "departure": "2027-07-14"}])
+        draft, _ = self.run_agent(data, ["Bonjour,\n\nLes deux périodes sont disponibles, à 555 € chacune ; les deux devis sont en pièce jointe.\n\nBien à vous"])
+        options = draft.facts["stay_check"]["options"]
+        self.assertEqual([(o["arrivee"], o["total"]) for o in options], [("2027-07-04", "555 €"), ("2027-07-11", "555 €")])
+        self.assertEqual(len([n for n, _ in draft.attachments if n.startswith("Devis_")]), 2)
+
+    def test_small_group_is_priced_without_the_individual_fourth_night(self):
+        data = analysis(rooms=8, adults=16, group_or_event=True, departure="2027-01-14", breakfast=True)
+        draft, _ = self.run_agent(data, ["Bonjour,\n\nVoici la proposition pour vos huit chambres.\n\nCordialement"])
+        option = draft.facts["stay_check"]["options"][0]
+        self.assertEqual(option["chambres"], 8)
+        self.assertNotIn("remise_quatrieme_nuit", option)
+        self.assertTrue(draft.quote_id)
+
     def test_spa_menu_is_attached_in_the_client_language(self):
         draft, _ = self.run_agent(analysis(arrival=None, departure=None, intent="SPA", language="en", wants_spa_menu=True),
                                   ["Hello,\n\nPlease find our spa menu attached; treatments are open from age 16.\n\nKind regards"])

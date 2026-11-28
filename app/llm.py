@@ -32,15 +32,18 @@ class Provider:
 
 PROVIDERS = {
     "gemini": Provider("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "GEMINI_MODEL", "gemini-3.8-flash"),
+    "gemini-lite": Provider("gemini-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "GEMINI_LITE_MODEL", "gemini-3.5-flash-lite"),
     "groq": Provider("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "GROQ_MODEL", "openai/gpt-oss-120b"),
     "ollama": Provider("ollama", "", "", "OLLAMA_MODEL", "qwen3.5:4b"),
 }
-DEFAULT_ORDER = "gemini,groq"
+# Writing quality matters most → best model first. The short analysis step goes to the fast one,
+# which also spares Gemini's small free daily quota.
+DEFAULT_ORDER = {"writer": "gemini,groq,gemini-lite", "analyzer": "groq,gemini-lite,gemini"}
 
 
 def _chain(purpose: str) -> list[Provider]:
     """`AZUR_LLM_WRITER` / `AZUR_LLM_ANALYZER` override the general `AZUR_LLM_PROVIDERS` order."""
-    order = env(f"AZUR_LLM_{purpose.upper()}") or env("AZUR_LLM_PROVIDERS") or DEFAULT_ORDER
+    order = env(f"AZUR_LLM_{purpose.upper()}") or env("AZUR_LLM_PROVIDERS") or DEFAULT_ORDER.get(purpose, DEFAULT_ORDER["writer"])
     return [PROVIDERS[name.strip()] for name in order.split(",") if name.strip() in PROVIDERS]
 
 
@@ -65,7 +68,7 @@ def status() -> dict:
 
 def _post(provider: Provider, payload: dict, timeout: int) -> dict:
     base = (env("OLLAMA_URL").rstrip("/") + "/v1") if provider.name == "ollama" else provider.base_url
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "User-Agent": "hotel-azur/1.0"}
     if provider.key_env:
         headers["Authorization"] = f"Bearer {env(provider.key_env)}"
     request = Request(base + "/chat/completions", data=json.dumps(payload).encode(), headers=headers, method="POST")
@@ -83,7 +86,7 @@ def chat(messages: list[dict], *, purpose: str = "writer", json_mode: bool = Fal
         payload = {"model": model_name(provider), "messages": messages, "temperature": temperature}
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 data = _post(provider, payload, timeout)
                 text = (data["choices"][0]["message"].get("content") or "").strip()
@@ -93,18 +96,32 @@ def chat(messages: list[dict], *, purpose: str = "writer", json_mode: bool = Fal
                 errors.append(f"{provider.name}: réponse vide")
                 break
             except HTTPError as exc:
-                detail = exc.read()[:200].decode(errors="replace")
-                errors.append(f"{provider.name}: HTTP {exc.code} {detail}")
+                detail = exc.read()[:400].decode(errors="replace")
+                errors.append(f"{provider.name}: HTTP {exc.code} {detail[:200]}")
+                wait = _retry_delay(exc, detail)
+                if exc.code == 429 and wait is not None and wait <= 25 and attempt < 2:
+                    time.sleep(wait + 0.5)  # per-minute limit: wait it out rather than give up
+                    continue
                 if exc.code in (500, 502, 503) and attempt == 0:
                     time.sleep(2)
                     continue
-                break  # 429 quota, 401 key, 400 model… → next provider
+                break  # daily quota, bad key, unknown model… → next provider
             except (URLError, TimeoutError, KeyError, IndexError, ValueError) as exc:
                 errors.append(f"{provider.name}: {exc}")
                 break
     if not errors:
         raise LLMUnavailable("Aucun fournisseur IA configuré : ajoute GEMINI_API_KEY ou GROQ_API_KEY (gratuits).")
     raise LLMUnavailable("Tous les fournisseurs IA ont échoué : " + " | ".join(errors))
+
+
+def _retry_delay(exc: HTTPError, detail: str) -> float | None:
+    header = exc.headers.get("retry-after") if exc.headers else None
+    if header and header.replace(".", "", 1).isdigit():
+        return float(header)
+    match = re.search(r"(?:try again in|retry in|retryDelay\W+)\s*(\d+(?:\.\d+)?)\s*(ms|s)", detail, re.I)
+    if match:
+        return float(match.group(1)) / (1000 if match.group(2).lower() == "ms" else 1)
+    return None
 
 
 def chat_json(messages: list[dict], *, purpose: str = "analyzer", timeout: int = 90) -> tuple[dict, str]:

@@ -21,14 +21,15 @@ from app.agent import EmailInput, normalise, prepare  # noqa: E402
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--fixtures", default=str(ROOT / "tests/fixtures/agent_email_eval.json"))
-parser.add_argument("--case")
+parser.add_argument("--case", help="one id or a comma-separated list")
 parser.add_argument("--limit", type=int)
 parser.add_argument("--pause", type=float, default=4.0, help="seconds between scenarios (rate limits)")
 args = parser.parse_args()
 
 cases = json.loads(Path(args.fixtures).read_text(encoding="utf-8"))
 if args.case:
-    cases = [c for c in cases if c["id"] == args.case]
+    wanted = args.case.split(",")
+    cases = [c for c in cases if c["id"] in wanted]
 cases = cases[: args.limit] if args.limit else cases
 database.initialize()
 
@@ -48,13 +49,15 @@ for index, case in enumerate(cases):
     missing = [e for e in case.get("expect", []) if normalise(e) not in reply]
     forbidden = [f for f in case.get("forbid", []) if normalise(f) in reply]
     fields = case.get("fields", {})
-    wrong = {k: (draft.analysis.get(k), v) for k, v in fields.items() if draft.analysis.get(k) != v}
+    wrong = {k: (draft.analysis.get(k), v) for k, v in fields.items() if (draft.analysis.get(k) or None) != (v or None)}
     ok = not (forbidden or draft.issues or wrong)
     summary.append((case["id"], "OK" if ok else "À REVOIR", f"{time.time() - started:.0f}s"))
     lines += [f"## {case['id']} — {'OK' if ok else 'À REVOIR'}", "",
               f"**Email** ({case['subject']}) : {case['body']}", "",
               f"**Modèles** : {draft.analysis.get('models')} · **Pièces jointes** : {[n for n, _ in draft.attachments] or '—'}", "",
               "```", draft.reply, "```", ""]
+    if case.get("previous_reply"):
+        lines += ["<details><summary>Avant (ancienne version)</summary>", "", "```", case["previous_reply"], "```", "</details>", ""]
     if missing:
         lines.append(f"- Formulations attendues non trouvées (indicatif) : {missing}")
     if forbidden:

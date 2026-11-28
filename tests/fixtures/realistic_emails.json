@@ -1,0 +1,158 @@
+[
+ {
+  "id": "reel_556",
+  "category": "realistic",
+  "subject": "Hôtel Azur — Petit séjour avec bébé, vous pouvez chiffrer ?",
+  "body": "Bonjour,\r\n\r\nOn aimerait venir du 18 au 21 avril 2027, deux adultes et notre petit de 8 mois. Une Standard nous irait, avec un lit bébé si possible. Vous pouvez nous envoyer le total ? On arrivera probablement vers 11 h, est-ce que la chambre pourrait être prête ?\r\n\r\nMerci beaucoup,\r\nCamille",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nJe vous joins le devis indicatif pour votre séjour du 18/04/2027 au 21/04/2027, dans une chambre Standard. D’après le planning actuel, 1 chambre est disponible pour vos dates. Ce devis ne bloque pas la chambre ; notre équipe confirmera la réservation après votre accord.\n\nUn lit bébé est disponible gratuitement sur demande.\n\nNous avons bien noté votre souhait d’accéder à la chambre vers 11 h. L’équipe vérifiera si elle peut être prête à cette heure et vous le confirmera.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_555",
+  "category": "realistic",
+  "subject": "Hotel Azur — Spa access for my daughter",
+  "body": "Hello,\r\n\r\nMy daughter is 15. Could she join me for a massage at the Hôtel Azur spa next month? Please let me know the age rule.\r\n\r\nThanks,\r\nNora",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Hello,\n\nThank you for your question. Advance booking is recommended for treatments and massages. The spa catalogue is attached.\n\nKind regards,\nHôtel Azur Reception"
+ },
+ {
+  "id": "reel_554",
+  "category": "realistic",
+  "subject": "Hôtel Azur — Chiffrage séjour association, 8 chambres",
+  "body": "Madame, Monsieur,\r\n\r\nNotre association prépare un déplacement à Montpellier du 14 au 17 mars 2027. Nous souhaiterions obtenir une proposition pour huit chambres Standard, pour seize adultes, avec un petit-déjeuner par personne et par matin. Pourriez-vous nous indiquer le montant total et nous dire si cette configuration est disponible ? Nous ne souhaitons pas bloquer les chambres pour l'instant.\r\n\r\nJe vous remercie par avance.\r\n\r\nCordialement,\r\nClaire Moreau",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nMerci pour votre demande. J’ai vérifié les configurations adaptées à 16 voyageurs. Le comparatif joint présente les configurations disponibles et le montant total de chacune. La Suite Vue Mer peut accueillir jusqu’à quatre personnes et garantit la vue sur mer. Quelle option vous conviendrait ? Aucune chambre n’est réservée à ce stade.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_553",
+  "category": "realistic",
+  "subject": "Hôtel Azur — Dîner de vendredi et allergie",
+  "body": "Bonjour,\r\n\r\nNous serons à Montpellier le 9 juillet 2027 et aimerions dîner chez vous vers 20 h pour deux. L'un de nous est intolérant au gluten : pouvez-vous vérifier avec la cuisine s'il y a des plats adaptés et nous dire si vous avez une table ? Si vous avez une carte à nous envoyer, je veux bien la consulter aussi.\r\n\r\nBonne journée,\r\nMarc",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nMerci pour votre question. Notre équipe de restauration va vérifier si une table pour deux à 20 h 00 le 9 juillet 2027 est disponible et vous le confirmera. Rien n’est réservé pour le moment. Je note également qu’un des voyageurs présente une intolérance au gluten. La cuisine va vérifier les ingrédients et les risques de traces ou de contamination croisée avant de nous dire si elle peut proposer un plat adapté. En attendant, nous ne pouvons pas garantir l’absence de risque.\n\nJe joins la carte du restaurant pour vous permettre de la consulter.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_551",
+  "category": "realistic",
+  "subject": "Hotel Azur — séjour familial, dates souples",
+  "body": "Bonjour,\r\n\r\nNous voyagerons à deux adultes avec notre fils de six ans. Nous hésitons entre trois ou quatre nuits au printemps et entre une chambre Standard ou Supérieure. Nous n’avons pas encore arrêté nos dates. Est-ce que le petit-déjeuner peut être ajouté ? Pourriez-vous nous dire ce qu’il vous faut pour nous préparer un devis ?\r\n\r\nMerci,\r\nÉlodie Bernard",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nMerci pour votre demande. Pour vérifier les disponibilités et préparer un devis, pourriez-vous nous préciser vos dates exactes d’arrivée et de départ, avec l’année ? Nous vérifierons ensuite les disponibilités et préparerons le devis demandé. Aucune réservation n’est effectuée à ce stade.\n\nLe petit-déjeuner peut être ajouté au devis en supplément.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_550",
+  "category": "realistic",
+  "subject": "Hôtel Azur — modification d’arrivée",
+  "body": "Bonjour,\r\n\r\nNous avons déjà une réservation confirmée au nom de Lucas Moreau, dossier AZ-AT-10421 : chambre Standard pour deux adultes, du 10 au 13 janvier 2027. Nous souhaiterions décaler notre arrivée au 11 janvier tout en gardant le départ au 13 janvier. Pouvez-vous vérifier si c’est possible et nous indiquer l’incidence sur le prix ? Merci de ne rien modifier avant notre accord.\r\n\r\nBien cordialement,\r\nLucas Moreau",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nMerci pour votre message (référence AZ-AT-10421). Nous avons bien noté votre demande de décaler la date d’arrivée avec une arrivée souhaitée le 11/01 en conservant la date de départ. La capacité de la chambre sera également vérifiée pour 2 personnes. L’équipe va vérifier la disponibilité et l’éventuelle incidence sur le montant, puis reviendra vers vous avant toute mise à jour du dossier. Rien n’a été modifié pour le moment.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_549",
+  "category": "realistic",
+  "subject": "Hôtel Azur — climatisation chambre 317",
+  "body": "Bonsoir,\r\n\r\nNous occupons la chambre 317 et la climatisation vient de s’arrêter. Il fait très chaud dans la chambre. Pourriez-vous envoyer quelqu’un ?\r\n\r\nMerci,\r\nAnaïs Robert",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nJe suis désolée pour ce désagrément. La réception est présente 24 h/24; contactez-la directement afin que l’équipe puisse vérifier le problème et organiser une intervention si nécessaire.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_538",
+  "category": "realistic",
+  "subject": "Hotel Azur — anniversary Sea View Suite",
+  "body": "Hello,\r\n\r\nMy partner and I are planning an anniversary stay from 14 to 18 September 2027. We would like one Sea View Suite. Could you prepare a quote for the full stay and confirm whether the sea view is guaranteed for this room category?\r\n\r\nKind regards,\r\nOlivia Martin",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Hello,\n\nI’ve attached the indicative quote for your stay from 14/09/2027 to 18/09/2027, for 2 guests, in a Sea View Suite. According to the current booking schedule, 1 room is available for your dates. The quote does not hold the room; our team will confirm the booking once you approve it. A sea view is guaranteed with the Sea View Suite.\n\nKind regards,\nHôtel Azur Reception"
+ },
+ {
+  "id": "reel_525",
+  "category": "realistic",
+  "subject": "Hôtel Azur — comparaison Supérieure et Suite",
+  "body": "Bonjour,\r\n\r\nNous hésitons entre une chambre Supérieure et une Suite Vue Mer pour deux personnes du 14 au 18 septembre 2027. Merci de vérifier les disponibilités et de nous préparer un comparatif. La vue sur mer est-elle garantie dans la Suite ?\r\n\r\nBien à vous,\r\nHugo Martin",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nJ’ai bien noté que vous hésitez entre une chambre Supérieure et une Suite Vue Mer pour votre séjour du 14/09/2027 au 18/09/2027. La vue mer est garantie avec la Suite Vue Mer, mais pas avec une chambre Supérieure. Vous indiquez deux voyageurs ; pouvez-vous nous préciser combien sont adultes et si un enfant vous accompagne ? Dès que nous aurons cette précision, nous vérifierons ces deux catégories et préparerons un comparatif.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_503",
+  "category": "realistic",
+  "subject": "Azur — deux périodes possibles en juillet",
+  "body": "Bonjour,\r\n\r\nNous sommes deux adultes et souhaitons une chambre Standard soit du 4 au 7 juillet, soit du 11 au 14 juillet 2027. Pourriez-vous comparer les deux périodes, y compris les taxes, et joindre un devis pour chacune ? Nous déciderons ensuite.\r\n\r\nBien à vous,\r\nÉlodie Moreau",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nMerci pour votre message. J’ai vérifié le planning pour chacune des deux périodes et joins un comparatif indiquant le montant total de chaque option disponible, avec les prestations demandées et les taxes applicables. La catégorie demandée est disponible pour les deux périodes. Ce devis est indicatif et ne bloque aucune chambre. Indiquez-nous la période que vous préférez afin que notre équipe puisse la confirmer.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_499",
+  "category": "realistic",
+  "subject": "Hôtel Azur — prolonger jusqu’au 8 mars",
+  "body": "Bonjour,\r\n\r\nNotre chambre Standard est réservée du 4 au 7 mars 2027 pour deux adultes (dossier AZ-77102). Nous aimerions rester jusqu’au 8 mars et ajouter deux petits-déjeuners chaque matin. Quel serait le nouveau total ? Merci de ne rien modifier pour le moment.\r\n\r\nCordialement,\r\nClaire Petit",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Bonjour,\n\nMerci pour votre message (dossier AZ-77102). J’ai bien noté votre demande de prolonger le séjour du 04/03/2027 au 07/03/2027 jusqu’au 08/03/2027, avec deux petits-déjeuners chaque matin. Notre équipe va vérifier la nuit supplémentaire et le coût des petits-déjeuners dans votre dossier, puis vous confirmer le nouveau montant avant toute modification. Aucune modification n’a encore été apportée; votre réservation reste inchangée pour le moment.\n\nPour 2 adultes, les petits-déjeuners reviennent à 30,00 € par matinée (15,00 € par personne). Nous vous confirmerons le nouveau total du séjour après vérification de la nuit ajoutée.\n\nBien cordialement,\nL’équipe de réception de l’Hôtel Azur"
+ },
+ {
+  "id": "reel_544",
+  "category": "realistic",
+  "subject": "Hotel Azur — cancellation 24 hours before arrival",
+  "body": "Hello,\r\n\r\nCould you clarify your cancellation terms? If I cancel exactly 24 hours before check-in, would there be a fee? I have not made a booking yet; I am comparing hotels.\r\n\r\nThank you,\r\nOliver Reed",
+  "expect": [],
+  "forbid": [
+   "réservation confirmée",
+   "reservation is confirmed",
+   "booking is confirmed"
+  ],
+  "previous_reply": "Hello,\n\nYou may cancel free of charge up to 48 hours before arrival. For cancellations made less than 48 hours before arrival or in case of a no-show, the first night is charged.\n\nKind regards,\nHôtel Azur reception"
+ }
+]

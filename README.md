@@ -98,7 +98,7 @@ Ces tests ne font aucun appel réseau : le LLM est simulé.
 .venv/bin/python scripts/eval_drafts.py --limit 10
 ```
 
-Cette évaluation utilise de vrais appels IA, sans Gmail. Elle passe sur les scénarios de `tests/fixtures/agent_email_eval.json` (réservation, famille, groupe, spa, réclamation, langues étrangères…) et écrit dans `data/evals/` un rapport avec chaque réponse complète, les formulations interdites détectées et les contrôles qualité. Les quotas gratuits sont faibles : avancer par petits lots.
+Cette évaluation utilise de vrais appels IA, sans Gmail. `--fixtures tests/fixtures/realistic_emails.json` lance 12 emails réalistes, avec l’ancienne réponse en regard pour comparer. Elle passe sur les scénarios de `tests/fixtures/agent_email_eval.json` (réservation, famille, groupe, spa, réclamation, langues étrangères…) et écrit dans `data/evals/` un rapport avec chaque réponse complète, les formulations interdites détectées et les contrôles qualité. Les quotas gratuits sont faibles : avancer par petits lots.
 
 ## Structure
 
