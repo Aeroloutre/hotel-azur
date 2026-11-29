@@ -32,7 +32,7 @@ Fichiers clés : `app/prompts.py` (style), `app/agent.py` (analyse/orchestration
 
 Le dashboard suit demandes, arrivées/départs, réservations, clients, devis, réglages, cartes, statuts et erreurs. Préserver authentification, limites de capacité, historique et anti-doublons.
 
-Le dépôt prévoit Gemini/Groq et Ollama comme option locale ; consulter la configuration effective avant d’annoncer quel modèle fonctionne. Les quotas gratuits varient. PC cible connu : Windows 11, Ryzen 5 5600H, 16 Go RAM, Radeon intégrée ; mesurer temps de réponse et mémoire. Le fonctionnement principal visé est local ; Vercel/Turso sont des options.
+Le dépôt utilise les API Gemini/Groq ; consulter la configuration effective avant d’annoncer quel fournisseur fonctionne. Le traitement IA nécessite une connexion réseau et une clé API configurée. PC cible connu : Windows 11, Ryzen 5 5600H, 16 Go RAM, Radeon intégrée. Vercel/Turso restent des options de déploiement et de stockage.
 
 Les tests unitaires sont hors ligne avec IA simulée ; `scripts/eval_drafts.py` évalue avec l’IA sans Gmail. Pour un test Gmail réel, utiliser un expéditeur différent du compte connecté, puis vérifier Cas 2, le premier brouillon, le fil, les faits et les pièces jointes. Un jeu utilisé pour corriger le code n’est plus indépendant. Évaluer exactitude, couverture des questions, naturel, personnalisation et engagements sûrs.
 

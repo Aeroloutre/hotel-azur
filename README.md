@@ -17,7 +17,7 @@ Gmail ──► 1. Analyse (IA, JSON)      intention, langue, dates, voyageurs, 
 
 L’IA ne fixe jamais un prix : les montants viennent du moteur de tarifs (`app/pricing.py`). Les prompts sont dans [`app/prompts.py`](app/prompts.py) : c’est là qu’on ajuste le ton.
 
-**Fournisseurs IA** : essayés dans l’ordre de `AZUR_LLM_PROVIDERS` (par défaut `gemini,groq`). Si l’un n’a plus de quota, le suivant prend le relais. Ollama reste possible en dernier recours (`OLLAMA_URL`).
+**Fournisseurs IA** : Gemini et Groq sont essayés selon l’ordre défini par `AZUR_LLM_PROVIDERS` (ou les réglages distincts `AZUR_LLM_ANALYZER` et `AZUR_LLM_WRITER`). Si un fournisseur échoue ou atteint son quota, le suivant configuré prend le relais. L’application utilise les API distantes et ne prend pas en charge de modèle local.
 
 ## Démarrer en local
 
@@ -109,7 +109,7 @@ app/
   main.py        API du dashboard (FastAPI) — point d’entrée Vercel
   agent.py       pipeline analyse → faits → rédaction → contrôle
   prompts.py     consignes de style et de fiabilité données à l’IA
-  llm.py         client IA gratuit (Gemini / Groq / Ollama) avec bascule
+  llm.py         client IA Gemini / Groq avec bascule
   inbox.py       relève Gmail → dossiers → brouillons (anti-doublon en base)
   gmail.py       lecture des fils et création des brouillons (jamais d’envoi)
   quoting.py     disponibilité + prix + devis PDF (chemin unique)

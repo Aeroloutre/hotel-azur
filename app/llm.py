@@ -34,7 +34,6 @@ PROVIDERS = {
     "gemini": Provider("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "GEMINI_MODEL", "gemini-3.8-flash"),
     "gemini-lite": Provider("gemini-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "GEMINI_LITE_MODEL", "gemini-3.5-flash-lite"),
     "groq": Provider("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY", "GROQ_MODEL", "openai/gpt-oss-120b"),
-    "ollama": Provider("ollama", "", "", "OLLAMA_MODEL", "qwen3.5:4b"),
 }
 # Writing quality matters most → best model first. The short analysis step goes to the fast one,
 # which also spares Gemini's small free daily quota.
@@ -48,8 +47,6 @@ def _chain(purpose: str) -> list[Provider]:
 
 
 def _configured(provider: Provider) -> bool:
-    if provider.name == "ollama":
-        return bool(env("OLLAMA_URL"))
     return bool(env(provider.key_env))
 
 
@@ -67,11 +64,10 @@ def status() -> dict:
 
 
 def _post(provider: Provider, payload: dict, timeout: int) -> dict:
-    base = (env("OLLAMA_URL").rstrip("/") + "/v1") if provider.name == "ollama" else provider.base_url
     headers = {"Content-Type": "application/json", "User-Agent": "hotel-azur/1.0"}
     if provider.key_env:
         headers["Authorization"] = f"Bearer {env(provider.key_env)}"
-    request = Request(base + "/chat/completions", data=json.dumps(payload).encode(), headers=headers, method="POST")
+    request = Request(provider.base_url + "/chat/completions", data=json.dumps(payload).encode(), headers=headers, method="POST")
     with urlopen(request, timeout=timeout) as response:
         return json.loads(response.read())
 

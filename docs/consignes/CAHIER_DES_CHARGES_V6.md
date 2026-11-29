@@ -6,7 +6,7 @@ Ce document rassemble les demandes et décisions formulées dans les conversatio
 
 Construire un véritable agent de gestion hôtelière, entièrement gratuit à construire et à exploiter dans les limites des services retenus, qui tourne sur le PC Windows 11 de l’utilisateur. La cible n’est pas une simple substitution de Gemini dans Apps Script : l’agent doit pouvoir sélectionner des outils métier, vérifier leurs résultats, conserver l’état des dossiers et passer à une validation humaine lorsqu’une règle ou une information manque.
 
-Piste technique discutée : modèle local via Ollama, service métier Python/FastAPI, stockage SQLite, Gmail API pour lire les demandes et créer des brouillons, dashboard dédié et authentification intégrée. Qwen3 4B a été proposé comme premier candidat, sans validation sur la machine. Le modèle exact de la Radeon et sa mémoire vidéo ne sont pas encore connus. Une exécution CPU doit rester possible si l’accélération GPU n’est pas compatible.
+Piste technique initialement discutée puis abandonnée : modèle local via Ollama. La version active du dépôt utilise les API Gemini/Groq, avec service métier Python/FastAPI, stockage SQLite/Turso, Gmail API pour lire les demandes et créer des brouillons, dashboard dédié et authentification intégrée. Les détails matériels ci-dessous décrivent l’étude initiale et ne sont plus des exigences d’exécution locale d’un modèle.
 
 Aucun abonnement ou appel API IA payant ne doit être nécessaire. Le coût zéro et la compatibilité matérielle devront être vérifiés avant d’installer les composants.
 
