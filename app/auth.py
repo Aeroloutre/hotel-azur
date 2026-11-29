@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 
@@ -69,6 +70,51 @@ def create_account(email: str, password: str, code: str) -> None:
         raise HTTPException(409, "Le compte n’a pas pu être créé.") from exc
     if not on_vercel():
         SETUP_PATH.unlink(missing_ok=True)
+
+
+def _normalise_email(email: str) -> str:
+    email = email.strip().lower()
+    if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(400, "Adresse e-mail invalide.")
+    return email
+
+
+def create_invitation(email: str, created_by: int) -> str:
+    email = _normalise_email(email)
+    code = secrets.token_urlsafe(24)
+    token_hash = hashlib.sha256(code.encode()).hexdigest()
+    expires_at = int(time.time()) + 48 * 60 * 60
+    with database.connect() as db:
+        if db.execute("SELECT 1 FROM local_users WHERE email=?", (email,)).fetchone():
+            raise HTTPException(409, "Un compte existe déjà pour cette adresse.")
+        db.execute(
+            "INSERT INTO account_invitations(email,token_hash,created_by,expires_at,used_at) VALUES(?,?,?,?,NULL) "
+            "ON CONFLICT(email) DO UPDATE SET token_hash=excluded.token_hash,created_by=excluded.created_by,"
+            "created_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,used_at=NULL",
+            (email, token_hash, created_by, expires_at),
+        )
+    return code
+
+
+def register_invited_account(email: str, password: str, code: str) -> None:
+    email = _normalise_email(email)
+    if len(password) < 12:
+        raise HTTPException(400, "Le mot de passe doit contenir au moins 12 caractères.")
+    token_hash = hashlib.sha256(code.strip().encode()).hexdigest()
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 260_000)
+    with database.connect() as db:
+        invitation = db.execute(
+            "SELECT id,token_hash FROM account_invitations WHERE email=? AND used_at IS NULL AND expires_at>?",
+            (email, int(time.time())),
+        ).fetchone()
+        if not invitation or not hmac.compare_digest(invitation["token_hash"], token_hash):
+            raise HTTPException(400, "Code d’invitation invalide ou expiré.")
+        try:
+            db.execute("INSERT INTO local_users(email,salt_hex,password_hash) VALUES(?,?,?)", (email, salt.hex(), digest.hex()))
+        except Exception as exc:
+            raise HTTPException(409, "Le compte n’a pas pu être créé.") from exc
+        db.execute("UPDATE account_invitations SET used_at=CURRENT_TIMESTAMP,token_hash='' WHERE id=?", (invitation["id"],))
 
 
 def _session_token(user_id: int) -> str:

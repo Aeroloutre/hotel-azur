@@ -50,33 +50,46 @@ async function api(path, options={}) {
   }
   return body;
 }
-function showAuth(setup=false) {
+function showAuth(setup=false, signup=false, invitationsAvailable=false) {
   $("app").classList.add("hidden"); $("auth").classList.remove("hidden");
-  $("codeWrap").classList.toggle("hidden",!setup);
-  $("authTitle").textContent=setup?"Créer ton espace":"Bienvenue";
-  $("authCopy").textContent=setup?"Saisis le code affiché dans la fenêtre PowerShell, puis choisis ton mot de passe.":"Connecte-toi pour ouvrir ton espace de réception.";
-  $("authSubmit").textContent=setup?"Créer mon espace":"Ouvrir mon espace";
-  $("password").setAttribute("autocomplete",setup?"new-password":"current-password");
+  const needsCode=setup||signup;
+  $("codeWrap").classList.toggle("hidden",!needsCode);
+  $("codeWrap").firstChild.textContent=setup?"Code de première configuration": "Code d’invitation";
+  $("setupCode").required=needsCode;
+  $("authTitle").textContent=setup?"Créer le premier compte":signup?"Créer ton compte":"Bienvenue";
+  $("authCopy").textContent=setup?"Saisis le code de première configuration, puis choisis ton mot de passe.":signup?"Saisis le code reçu et l’adresse e-mail à laquelle l’invitation a été envoyée.":"Connecte-toi pour ouvrir ton espace de réception.";
+  $("authSubmit").textContent=setup||signup?"Créer mon compte":"Ouvrir mon espace";
+  $("password").setAttribute("autocomplete",setup||signup?"new-password":"current-password");
   $("authForm").dataset.setup=setup?"1":"0";
+  $("authForm").dataset.signup=signup?"1":"0";
+  $("authModeToggle").classList.toggle("hidden",setup||!invitationsAvailable);
+  $("authModeToggle").textContent=signup?"← Retour à la connexion":"Créer un compte avec un code d’invitation";
 }
 async function boot() {
   try {
     const status=await api("/api/auth/status");
-    if(status.setup_required){showAuth(true);return;}
-    showAuth(false);
+    if(status.setup_required){showAuth(true,false,false);return;}
+    showAuth(false,false,status.invite_signup_available);
   } catch(error) { showAuth(false); $("authMessage").textContent="Le serveur local n’est pas disponible. Relance Hôtel Azur V6."; }
 }
 window.addEventListener("pageshow",event=>{if(event.persisted){state.user=null;showAuth(false);}});
 $("authForm").addEventListener("submit",async event=>{
-  event.preventDefault(); const setup=$("authForm").dataset.setup==="1"; $("authMessage").textContent="";
+  event.preventDefault(); const setup=$("authForm").dataset.setup==="1", signup=$("authForm").dataset.signup==="1"; $("authMessage").textContent="";
   const payload={email:$("email").value,password:$("password").value};
   try {
-    if(setup){payload.code=$("setupCode").value;await api("/api/auth/setup",{method:"POST",body:JSON.stringify(payload)});await api("/api/auth/login",{method:"POST",body:JSON.stringify({email:payload.email,password:payload.password})});}
+    if(setup||signup){payload.code=$("setupCode").value;await api(setup?"/api/auth/setup":"/api/auth/register",{method:"POST",body:JSON.stringify(payload)});await api("/api/auth/login",{method:"POST",body:JSON.stringify({email:payload.email,password:payload.password})});}
     else await api("/api/auth/login",{method:"POST",body:JSON.stringify(payload)});
     state.user=await api("/api/auth/me"); enterApp();
   } catch(error){$("authMessage").textContent=error.message;}
 });
+$("authModeToggle").addEventListener("click",()=>showAuth(false,$("authForm").dataset.signup!=="1",true));
 $("logout").addEventListener("click",async()=>{try{await api("/api/auth/logout",{method:"POST"});}catch{}location.reload();});
+
+$("inviteMember").addEventListener("click",()=>{$("inviteEmail").value="";$("inviteCode").value="";$("inviteResult").classList.add("hidden");$("inviteMessage").textContent="";$("inviteModal").classList.remove("hidden");});
+$("closeInvite").addEventListener("click",()=>$("inviteModal").classList.add("hidden"));
+$("inviteModal").addEventListener("click",event=>{if(event.target===$("inviteModal"))$("inviteModal").classList.add("hidden");});
+$("inviteForm").addEventListener("submit",async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;$("inviteMessage").textContent="";try{const result=await api("/api/auth/invitations",{method:"POST",body:JSON.stringify({email:$("inviteEmail").value.trim()})});$("inviteCode").value=result.code;$("inviteResult").classList.remove("hidden");$("inviteMessage").textContent=`Code créé pour ${result.email}. Il expire dans ${result.expires_in_hours} heures.`;}catch(error){$("inviteMessage").textContent=error.message;}finally{button.disabled=false;}});
+$("copyInviteCode").addEventListener("click",async()=>{const input=$("inviteCode");input.select();try{await navigator.clipboard.writeText(input.value);}catch{document.execCommand("copy");}showToast("Code d’invitation copié.");});
 
 function enterApp(){ $("auth").classList.add("hidden");$("app").classList.remove("hidden");$("userLabel").textContent=state.user?.email||"Session sécurisée";$("avatar").textContent=(state.user?.email||"A").slice(0,1).toUpperCase();const date=new Intl.DateTimeFormat("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date());$("todayLine").textContent=date.charAt(0).toUpperCase()+date.slice(1);loadAll(); }
 

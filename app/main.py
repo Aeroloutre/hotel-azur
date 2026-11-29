@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from . import auth, database
 from .config import ROOT, env, on_vercel
 
-DASHBOARD_BUILD = "7.0.0"
+DASHBOARD_BUILD = "7.1.0"
 
 
 @asynccontextmanager
@@ -52,6 +52,10 @@ class SetupInput(BaseModel):
 class LoginInput(BaseModel):
     email: str
     password: str
+
+
+class InvitationInput(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
 
 
 class StatusInput(BaseModel):
@@ -119,13 +123,27 @@ def index():
 def auth_status():
     with database.connect() as db:
         has_user = bool(db.execute("SELECT 1 FROM local_users LIMIT 1").fetchone())
-    return {"setup_required": not has_user}
+    return {"setup_required": not has_user, "invite_signup_available": has_user}
 
 
 @app.post("/api/auth/setup")
 def setup_account(data: SetupInput):
     auth.create_account(data.email, data.password, data.code)
     return {"ok": True}
+
+
+@app.post("/api/auth/register")
+def register_account(data: SetupInput):
+    auth.register_invited_account(data.email, data.password, data.code)
+    return {"ok": True}
+
+
+@app.post("/api/auth/invitations")
+def create_account_invitation(data: InvitationInput, user: dict = Depends(auth.current_user)):
+    code = auth.create_invitation(data.email, user["id"])
+    with database.connect() as db:
+        database.log(db, "INFO", "INVITATION_COMPTE", "Code d’invitation généré.")
+    return {"email": data.email.strip().lower(), "code": code, "expires_in_hours": 48}
 
 
 @app.post("/api/auth/login")

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7fb">
   <title>Hôtel Azur — Réception</title>
-  <link rel="stylesheet" href="/static/styles.css?v=6.3.22">
+  <link rel="stylesheet" href="/static/styles.css?v=7.1.0">
 </head>
 <body>
   <div id="auth" class="auth-shell">
@@ -15,11 +15,12 @@
       <h1 id="authTitle">Bienvenue</h1>
       <p id="authCopy" class="muted">Connecte-toi pour ouvrir ton espace de réception.</p>
       <form id="authForm" class="stack-form">
-        <label id="codeWrap" class="hidden">Code de première configuration<input id="setupCode" autocomplete="one-time-code"></label>
+        <label id="codeWrap" class="hidden">Code<input id="setupCode" autocomplete="one-time-code"></label>
         <label>Adresse e-mail<input id="email" type="email" autocomplete="username" required></label>
         <label>Mot de passe<input id="password" type="password" autocomplete="current-password" minlength="12" required></label>
         <button class="button primary" id="authSubmit">Ouvrir mon espace</button>
       </form>
+      <button id="authModeToggle" class="text-button auth-mode-toggle hidden" type="button">Créer un compte avec un code d’invitation</button>
       <p id="authMessage" class="form-message"></p>
       <p class="auth-foot">Espace réservé à l’équipe de réception.</p>
     </section>
@@ -46,6 +47,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="local-status"><span class="pulse"></span><div><b>Espace réception</b><small id="userLabel">Session sécurisée</small></div></div>
+        <button id="inviteMember" class="logout">＋&nbsp; Inviter un membre</button>
         <button id="logout" class="logout">↪&nbsp; Se déconnecter</button>
       </div>
     </aside>
@@ -113,11 +115,12 @@
 
       <section id="view-journal" class="view"><div class="page-heading"><div><p class="eyebrow">TRAÇABILITÉ</p><h1>Journal d’activité</h1><p class="muted">Réponses préparées, validations et incidents.</p></div><button class="button secondary" id="refreshJournal">Actualiser</button></div><div class="panel table-panel"><div class="table-toolbar"><input id="journalSearch" type="search" placeholder="Rechercher une opération ou un message…"><select id="journalLevel"><option value="">Tous les niveaux</option><option value="INFO">Information</option><option value="WARN">Avertissement</option><option value="ERROR">Erreur</option></select><span id="journalCount" class="table-count"></span></div><div id="journalList" class="activity-list journal-full"><div class="empty-state">Aucune activité enregistrée.</div></div></div></section>
       <div id="requestModal" class="modal-shell hidden"><section class="modal-card"><header><div><p class="eyebrow">DOSSIER CLIENT</p><h2 id="modalSubject"></h2></div><button id="closeRequest" class="modal-close">×</button></header><div id="requestDetailBody" class="modal-body"></div><footer><button id="closeModalFooter" class="button secondary">Fermer</button><button id="saveDraft" class="button primary">Enregistrer le brouillon</button></footer></section></div>
+      <div id="inviteModal" class="modal-shell hidden"><section class="modal-card invite-card" role="dialog" aria-modal="true" aria-labelledby="inviteTitle"><header><div><p class="eyebrow">ACCÈS AU DASHBOARD</p><h2 id="inviteTitle">Inviter un membre</h2></div><button id="closeInvite" class="modal-close" aria-label="Fermer">×</button></header><div class="modal-body"><p class="muted">Le code est valable 48 heures, réservé à l’adresse indiquée et utilisable une seule fois.</p><form id="inviteForm" class="invite-form"><label>Adresse e-mail<input id="inviteEmail" type="email" required maxlength="254" placeholder="prenom@exemple.fr"></label><button class="button primary">Créer le code d’invitation</button></form><div id="inviteResult" class="invite-result hidden"><label>Code à transmettre à la personne invitée<input id="inviteCode" readonly></label><button id="copyInviteCode" type="button" class="button secondary">Copier le code</button></div><p id="inviteMessage" class="form-message"></p></div></section></div>
       <div id="inventoryModal" class="modal-shell hidden"><section class="modal-card inventory-modal" role="dialog" aria-modal="true" aria-labelledby="inventoryModalTitle"><header><div><p class="eyebrow">PLANNING HÔTEL</p><h2 id="inventoryModalTitle">Détail du planning</h2></div><button id="closeInventoryModal" class="modal-close" aria-label="Fermer">×</button></header><div id="inventoryDetailBody" class="modal-body"></div><footer><button id="closeInventoryModalFooter" class="button secondary">Fermer</button></footer></section></div>
       <div id="clientModal" class="modal-shell hidden"><section class="modal-card client-modal" role="dialog" aria-modal="true" aria-labelledby="clientModalTitle"><header><div><p class="eyebrow">RELATION CLIENT</p><h2 id="clientModalTitle">Fiche client</h2></div><button id="closeClientModal" class="modal-close" aria-label="Fermer">×</button></header><div id="clientDetailBody" class="modal-body"></div><footer><button id="closeClientModalFooter" class="button secondary">Fermer</button></footer></section></div>
       <div id="toast" class="toast"></div>
     </main>
   </div>
-  <script src="/static/app.js?v=6.3.22"></script>
+  <script src="/static/app.js?v=7.1.0"></script>
 </body>
 </html>

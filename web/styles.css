@@ -83,5 +83,12 @@
 .room-profile-card input,.room-profile-card textarea{display:block;width:100%;margin-top:6px;padding:9px 10px;border:1px solid #e5e9ef;border-radius:9px;background:#fff;color:#425065;font:11px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;outline:none}
 .room-profile-card input:focus,.room-profile-card textarea:focus{border-color:#88a4e8;box-shadow:0 0 0 3px #3568e814}
 .room-profile-card textarea{min-height:92px;resize:vertical;line-height:1.55}
+.auth-mode-toggle{display:block;margin:8px auto 0;color:#3568e8}
+.invite-card{width:min(480px,100%)}
+.invite-form{display:grid;gap:12px;margin-top:18px}
+.invite-form label,.invite-result label{display:grid;gap:7px;font-size:11px;font-weight:600;color:#536173}
+.invite-form input,.invite-result input{width:100%;border:1px solid #e4e8ef;border-radius:9px;padding:11px 12px;font:12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#354153}
+.invite-result{display:grid;gap:10px;margin-top:16px;padding:14px;background:#f7f9fc;border:1px solid #e9edf3;border-radius:12px}
+.invite-result input{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.4px}
 @media(max-width:1100px){.room-profile-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.room-profile-grid{grid-template-columns:1fr}.room-profile-card{padding:13px}}
