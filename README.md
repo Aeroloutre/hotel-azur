@@ -10,8 +10,9 @@ Tout est gratuit : API IA en offre gratuite (Gemini, Groq), Vercel Hobby, Turso 
 Gmail ──► 1. Analyse (IA, JSON)      intention, langue, dates, voyageurs, TOUTES les questions posées
           2. Faits (code, sans IA)   référentiel de l’hôtel, dispo nuit par nuit, prix exacts, devis PDF
           3. Rédaction (IA)          email naturel, dans la langue du client, limité aux faits fournis
-          4. Contrôle (code)         aucun montant inventé, aucune réservation « confirmée »,
-                                     pas de pièce jointe fantôme → sinon 1 réécriture, puis signalé
+          4. Contrôle (code)         chaque question couverte, faits sourcés,
+                                     montants/dates/offres/pièces jointes vérifiés → sinon 1 réécriture,
+                                     puis signalé pour validation humaine
       ──► brouillon Gmail dans le fil + dossier dans le dashboard (« À valider » / « À qualifier »)
 ```
 
@@ -100,7 +101,7 @@ Ces tests ne font aucun appel réseau : le LLM est simulé.
 .venv/bin/python scripts/eval_drafts.py --limit 10
 ```
 
-Cette évaluation utilise de vrais appels IA, sans Gmail. `--fixtures tests/fixtures/realistic_emails.json` lance 12 emails réalistes, avec l’ancienne réponse en regard pour comparer. Elle passe sur les scénarios de `tests/fixtures/agent_email_eval.json` (réservation, famille, groupe, spa, réclamation, langues étrangères…) et écrit dans `data/evals/` un rapport avec chaque réponse complète, les formulations interdites détectées et les contrôles qualité. Les quotas gratuits sont faibles : avancer par petits lots.
+Cette évaluation utilise de vrais appels IA, sans Gmail. `--fixtures tests/fixtures/realistic_emails.json` lance 12 emails réalistes, avec l’ancienne réponse en regard pour comparer. Elle passe sur les scénarios de `tests/fixtures/agent_email_eval.json` (réservation, famille, groupe, spa, réclamation, langues étrangères…) et écrit dans `data/evals/` un rapport avec chaque réponse complète, le taux de couverture des questions, les formulations interdites détectées et les contrôles qualité. Les quotas peuvent être limités : avancer par petits lots.
 
 ## Structure
 

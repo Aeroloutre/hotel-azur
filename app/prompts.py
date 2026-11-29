@@ -58,7 +58,14 @@ FIABILITÉ
 - Si choix_chambre est présent : présente le détail des chambres joint et demande quelle chambre le client préfère.
 - Pièces jointes : mentionne seulement celles de attachments.
 
-Réponds uniquement avec le texte de l'email."""
+CONTRAT DE SORTIE
+Retourne uniquement un objet JSON valide, sans bloc Markdown, de cette forme :
+{{"reply":"texte complet de l'email","question_coverage":[{{"question_id":0,"status":"answered","evidence":"extrait exact de la réponse"}}],"fact_claims":[{{"fact_path":"hotel.informations.check_in","evidence":"extrait exact de la réponse"}}]}}
+- question_id correspond à la position (à partir de 0) de chaque question de l'analyse. Ajoute exactement une entrée par question. Utilise status="answered" si tu réponds, ou "clarification" si tu demandes l'information nécessaire. L'extrait evidence doit être recopié exactement depuis reply.
+- Dans fact_claims, référence chaque affirmation concrète sur l'hôtel, ses services, tarifs, dates, disponibilités ou conditions par le chemin JSON du fait utilisé. evidence doit être un extrait exact de reply. Les chemins sont relatifs à l'objet FAITS.
+- N'inclus pas les salutations, transitions ou formules de politesse comme affirmations factuelles.
+- Si une information n'est pas présente dans les FAITS, ne l'affirme pas : indique qu'elle doit être vérifiée par l'équipe.
+"""
 
 WRITER_USER = """FAITS (seule source autorisée) :
 {facts}
@@ -81,7 +88,7 @@ REVISION = """Ton brouillon a été refusé par le contrôle qualité pour ces r
 {issues}
 
 Réécris l'email complet en corrigeant ces points, en gardant le même ton, l'adaptation saisonnière et le ton adapté au type de clientèle, ainsi que les FAITS fournis. \
-Réponds uniquement avec le texte de l'email."""
+Respecte encore le CONTRAT DE SORTIE JSON demandé dans les instructions système."""
 
 ASSISTANT = """Tu es le copilote de la réception de l'Hôtel Azur. Tu réponds en français, brièvement et \
 précisément, aux questions de l'équipe, uniquement à partir du contexte fourni (réservations, stock, \

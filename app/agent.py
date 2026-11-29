@@ -3,8 +3,8 @@
 1. analyse  (LLM, JSON)   what the client wants, stay details, every question asked;
 2. facts    (code)        reference data, availability night by night, exact prices, quote PDF;
 3. write    (LLM, text)   the reply, constrained to the facts;
-4. check    (code)        no invented amount, no booking confirmation, no fake attachment —
-                          otherwise one rewrite with the reasons, then flagged for a human.
+4. check    (code)        structured question coverage, fact references, dates, amounts,
+                          commercial rules and attachments — one rewrite, then human review.
 """
 from __future__ import annotations
 
@@ -90,6 +90,12 @@ def analyse(email: EmailInput, today: date) -> tuple[dict, str]:
     for key in ("questions", "special_requests", "missing"):
         if not isinstance(data.get(key), list):
             data[key] = []
+    questions = []
+    for item in data["questions"]:
+        question = item.get("question", item.get("text", "")) if isinstance(item, dict) else item
+        if isinstance(question, str) and question.strip():
+            questions.append(question.strip())
+    data["questions"] = questions[:20]
     if data.get("room_type") not in ROOM_TYPES:
         data["room_type"] = None
     for key in ("other_date_options", "room_types_considered"):
@@ -140,6 +146,7 @@ def _pricing_summary(result: dict, analysis: dict, rooms: int) -> dict:
         "parking": euros(p.get("parking_cents")) if p.get("parking_cents") else None,
         "taxe_de_sejour": euros(p.get("taxes_cents")),
         "remise_quatrieme_nuit": euros(p.get("discount_cents")) if p.get("discount_cents") else None,
+        "surclassement_possible": result.get("upgrade_room") if p.get("upgrade_available") else None,
         "total": euros(p.get("total_cents") if p.get("total_cents") is not None else p.get("total_cents_before_taxes")),
         "lit_bebe": "gratuit, sur demande" if analysis.get("infants") else None,
     }
@@ -275,7 +282,7 @@ def room_choice_unclear(analysis: dict) -> bool:
 # --------------------------------------------------------------------------- 3. write
 
 def write(email: EmailInput, analysis: dict, facts: dict, attachment_names: list[str], hotel_name: str, location: str,
-          feedback: list[str] | None = None, previous: str = "") -> tuple[str, str]:
+          feedback: list[str] | None = None, previous: str = "") -> tuple[str, str, dict]:
     public_analysis = {k: v for k, v in analysis.items() if k not in ("models", "summary")}
     history = "\n\n".join(f"[{'Hôtel' if m['from'] == 'hotel' else 'Client'} · {m.get('date', '')}]\n{m['text']}" for m in email.history) or "(premier message)"
     messages = [
@@ -289,8 +296,20 @@ def write(email: EmailInput, analysis: dict, facts: dict, attachment_names: list
         messages += [{"role": "assistant", "content": previous},
                      {"role": "user", "content": prompts.REVISION.format(issues="\n".join(f"- {i}" for i in feedback))}]
     # A saturated free model can hang: give up after 45 s and let the next provider answer.
-    text, used = llm.chat(messages, purpose="writer", temperature=0.6, timeout=45)
-    return clean_reply(text), used
+    text, used = llm.chat(messages, purpose="writer", json_mode=True, temperature=0.6, timeout=45)
+    try:
+        envelope = llm.parse_json(text)
+    except (llm.LLMUnavailable, ValueError, TypeError):
+        fallback = "" if text.lstrip().startswith("{") else clean_reply(text)
+        return fallback, used, {"structured": False, "question_coverage": [], "fact_claims": []}
+    reply = envelope.get("reply")
+    if not isinstance(reply, str):
+        return clean_reply(text), used, {"structured": False, "question_coverage": [], "fact_claims": []}
+    return clean_reply(reply), used, {
+        "structured": True,
+        "question_coverage": envelope.get("question_coverage"),
+        "fact_claims": envelope.get("fact_claims"),
+    }
 
 
 def clean_reply(text: str) -> str:
@@ -310,6 +329,24 @@ _CONFIRMATION = re.compile(
     r"|we have (reserved|booked|blocked|secured)", re.I)
 _ATTACHMENT = re.compile(r"ci-joint|ci-jointe|en pi[èe]ce jointe|joint à (ce|cet)|attached|enclosed|adjunt|anbei|in allegato|en annexe", re.I)
 _PLACEHOLDER = re.compile(r"\[[^\]\n]{2,40}\]|\bX{3,}\b|<[A-Z_ ]{3,}>")
+_FOURTH_NIGHT = re.compile(r"(?:quatri[eè]me|4e|4th).{0,40}(?:offert|gratuit|free|complimentary)|(?:offert|gratuit|free|complimentary).{0,25}(?:quatri[eè]me|4e|4th)", re.I)
+_UPGRADE_PROMISE = re.compile(r"(?:surclassement|upgrade)\s+(?:est\s+|has been\s+|is\s+)?(?:garanti|confirm[ée]|accord[ée]|r[ée]serv[ée]|guaranteed|confirmed|secured)", re.I)
+_SCARCITY = re.compile(r"(?:derni[eè]res? chambres?|plus que\s+\d+\s+chambres?|disponibilit[ée]s? tr[eè]s limit[ée]e?s?|places? restantes?|last (?:few )?rooms?|only \d+ rooms? left|limited availability|selling out)", re.I)
+_MONTHS = {"janvier": 1, "janv": 1, "january": 1, "jan": 1, "fevrier": 2, "fevr": 2, "february": 2, "feb": 2,
+           "mars": 3, "march": 3, "mar": 3, "avril": 4, "avr": 4, "april": 4, "apr": 4, "mai": 5, "may": 5,
+           "juin": 6, "june": 6, "jun": 6, "juillet": 7, "juil": 7, "july": 7, "jul": 7,
+           "aout": 8, "august": 8, "aug": 8, "septembre": 9, "sept": 9, "september": 9, "octobre": 10,
+           "oct": 10, "october": 10, "novembre": 11, "nov": 11, "november": 11, "decembre": 12,
+           "dec": 12, "december": 12}
+_MONTH_PATTERN = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_ISO_DATE = re.compile(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b")
+_NUMERIC_DATE = re.compile(r"\b(\d{1,2})[/.\-](\d{1,2})[/.\-](20\d{2})\b")
+_TEXT_DATE = re.compile(rf"\b(\d{{1,2}})(?:er)?\s+({_MONTH_PATTERN})\s+(20\d{{2}})?\b", re.I)
+_TEXT_RANGE = re.compile(rf"\b(\d{{1,2}})(?:er)?\s+(?:au|to|[-–])\s*(\d{{1,2}})(?:er)?\s+({_MONTH_PATTERN})\s+(20\d{{2}})?\b", re.I)
+_TEXT_RANGE_MONTH_FIRST = re.compile(rf"\b({_MONTH_PATTERN})\s+(\d{{1,2}})(?:\s*(?:au|to|[-–])\s*(\d{{1,2}}))?(?:,?\s+(20\d{{2}}))?\b", re.I)
+_TIME_CLAIM = re.compile(r"\b(\d{1,2})[:h](\d{2})(?!\s*(?:a\.?m\.?|p\.?m\.?))\b")
+_TIME_12H_CLAIM = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b")
+_QUANTITY_CLAIM = re.compile(r"\b(\d{1,4}(?:[,.]\d+)?)\s*(adultes?|adults?|enfants?|children?|personnes?|people|guests?|chambres?|rooms?|nuits?|nights?|ans?|years?|heures?|hours?|h|m2|places?|stars?|etoiles?|bebes?|babies)\b")
 
 
 def _norm_amount(integer: str, decimals: str | None = None) -> float:
@@ -319,13 +356,163 @@ def _norm_amount(integer: str, decimals: str | None = None) -> float:
 def allowed_amounts(*texts: str) -> set[float]:
     found = set()
     for text in texts:
-        for match in _NUMBER.findall(text):
-            whole, _, dec = match.replace(".", ",").partition(",")
-            found.add(_norm_amount(whole, dec or None))
+        for match in _AMOUNT.finditer(text):
+            found.add(_norm_amount(match.group(1), match.group(2)))
     return found
 
 
-def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInput) -> list[str]:
+def _date_mentions(text: str) -> set[tuple[int, int, int | None]]:
+    normalized = normalise(text)
+    found: set[tuple[int, int, int | None]] = set()
+    for year, month, day in _ISO_DATE.findall(normalized):
+        found.add((int(month), int(day), int(year)))
+    for day, month, year in _NUMERIC_DATE.findall(normalized):
+        found.add((int(month), int(day), int(year)))
+    for first, last, month, year in _TEXT_RANGE.findall(normalized):
+        month_number = _MONTHS[month]
+        found.add((month_number, int(first), int(year) if year else None))
+        found.add((month_number, int(last), int(year) if year else None))
+    for day, month, year in _TEXT_DATE.findall(normalized):
+        found.add((_MONTHS[month], int(day), int(year) if year else None))
+    for month, first, last, year in _TEXT_RANGE_MONTH_FIRST.findall(normalized):
+        month_number = _MONTHS[month]
+        found.add((month_number, int(first), int(year) if year else None))
+        if last:
+            found.add((month_number, int(last), int(year) if year else None))
+    return found
+
+
+def _time_mentions(text: str) -> set[int]:
+    normalized = normalise(text)
+    found = {int(hour) * 60 + int(minute) for hour, minute in _TIME_CLAIM.findall(normalized)
+             if int(hour) < 24 and int(minute) < 60}
+    for hour, minute, suffix in _TIME_12H_CLAIM.findall(normalized):
+        hour, minute = int(hour), int(minute or 0)
+        if 1 <= hour <= 12 and minute < 60:
+            found.add((hour % 12 + (12 if suffix.startswith("p") else 0)) * 60 + minute)
+    return found
+
+
+def _quantity_mentions(text: str) -> set[tuple[float, str]]:
+    found = set()
+    for number, unit in _QUANTITY_CLAIM.findall(normalise(text)):
+        canonical_unit = unit.rstrip("s")
+        if canonical_unit in {"etoile", "etoiles"}:
+            canonical_unit = "star"
+        elif canonical_unit in {"people", "guest"}:
+            canonical_unit = "person"
+        elif canonical_unit in {"adult", "adulte", "enfant", "child", "personne", "chambre", "room", "nuit", "night", "year", "an", "heure", "hour", "place", "baby", "bebe", "babie", "star", "m2", "h"}:
+            canonical_unit = {"adulte":"adult", "enfant":"child", "personne":"person", "chambre":"room", "nuit":"night", "an":"year",
+                              "heure":"hour", "place":"parking_place", "bebe":"baby", "babie":"baby", "etoile":"star"}.get(canonical_unit, canonical_unit)
+        found.add((float(number.replace(",", ".")), canonical_unit))
+    return found
+
+
+def _keyed_quantities(*values) -> set[tuple[float, str]]:
+    units = {"adultes":"adult", "adults":"adult", "enfants":"child", "children":"child", "bebes":"baby", "infants":"baby",
+             "personnes":"person", "guests":"person", "capacite_max":"person", "capacity":"person", "rooms":"room",
+             "chambres":"room", "nuits":"night", "nights":"night", "max_taxable_nights":"night", "parking_spaces":"parking_place",
+             "age_minimum":"year", "star_rating":"star", "etoiles":"star", "surface_m2":"m2"}
+    found = set()
+    def visit(value):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                unit = units.get(normalise(str(key)))
+                if unit and isinstance(child, (int, float, str)) and not isinstance(child, bool):
+                    try:
+                        found.add((float(child), unit))
+                    except ValueError:
+                        pass
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+    for value in values:
+        visit(value)
+    return found
+
+
+def _fact_path_value(facts: dict, path: str):
+    value = facts
+    for part in path.split(".") if isinstance(path, str) else ():
+        if isinstance(value, dict) and part in value:
+            value = value[part]
+        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+            value = value[int(part)]
+        else:
+            return None, False
+    return value, not isinstance(value, (dict, list))
+
+
+def _contains_evidence(reply: str, evidence: str) -> bool:
+    cleaned = " ".join(normalise(evidence).split())
+    return bool(cleaned) and cleaned in " ".join(normalise(reply).split())
+
+
+def _structured_issues(reply: str, facts: dict, analysis: dict, metadata: dict | None) -> list[str]:
+    questions = analysis.get("questions") or []
+    if not metadata or not metadata.get("structured"):
+        return (["La réponse ne respecte pas le format structuré de contrôle des questions."] if questions else [])
+    issues = []
+    coverage = metadata.get("question_coverage")
+    if not isinstance(coverage, list):
+        coverage = []
+        issues.append("Le rapport de couverture des questions est absent ou invalide.")
+    if len(coverage) > 20:
+        issues.append("Le rapport de couverture dépasse le nombre maximal de questions analysées.")
+    seen = set()
+    for row in coverage:
+        if not isinstance(row, dict):
+            issues.append("Une entrée de couverture de question est invalide.")
+            continue
+        question_id = row.get("question_id")
+        if not isinstance(question_id, int) or question_id < 0 or question_id >= len(questions) or question_id in seen:
+            issues.append("Le rapport de couverture contient un identifiant de question invalide ou en double.")
+            continue
+        seen.add(question_id)
+        if row.get("status") not in {"answered", "clarification"}:
+            issues.append(f"La question {question_id + 1} n’est ni répondue ni clarifiée.")
+        if not _contains_evidence(reply, str(row.get("evidence") or "")):
+            issues.append(f"La preuve de réponse à la question {question_id + 1} est absente du brouillon.")
+    for question_id in sorted(set(range(len(questions))) - seen):
+        issues.append(f"La question {question_id + 1} du client n’est pas couverte dans le rapport.")
+
+    claims = metadata.get("fact_claims")
+    if not isinstance(claims, list):
+        issues.append("Le rapport des affirmations factuelles est absent ou invalide.")
+        claims = []
+    if len(claims) > 80:
+        issues.append("Le rapport des affirmations factuelles est trop volumineux pour être vérifié.")
+    for index, claim in enumerate(claims, 1):
+        if not isinstance(claim, dict):
+            issues.append(f"L’affirmation factuelle {index} est invalide.")
+            continue
+        evidence = str(claim.get("evidence") or "")
+        fact_path = str(claim.get("fact_path") or "")
+        if len(evidence) > 500 or len(fact_path) > 180:
+            issues.append(f"L’affirmation factuelle {index} dépasse les limites de contrôle.")
+        value, is_leaf = _fact_path_value(facts, fact_path)
+        if not is_leaf:
+            issues.append(f"L’affirmation factuelle {index} ne référence pas un fait précis des FAITS.")
+        if not _contains_evidence(reply, evidence):
+            issues.append(f"La preuve de l’affirmation factuelle {index} ne figure pas dans le brouillon.")
+        if is_leaf and isinstance(value, (int, float)) and not isinstance(value, bool):
+            evidence_numbers = set()
+            for number in _NUMBER.findall(evidence):
+                whole, _, decimals = number.replace(".", ",").partition(",")
+                evidence_numbers.add(_norm_amount(whole, decimals or None))
+            if round(float(value), 2) not in evidence_numbers:
+                issues.append(f"La valeur chiffrée de l’affirmation factuelle {index} ne correspond pas à sa source.")
+        if is_leaf and isinstance(value, bool):
+            normalized_evidence = normalise(evidence)
+            negative = bool(re.search(r"\b(?:non|pas|aucun|aucune|jamais|not|no|never|unavailable|not offered|not available)\b", normalized_evidence))
+            if negative == value:
+                issues.append(f"La polarité de l’affirmation factuelle {index} contredit sa source.")
+    return issues
+
+
+def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInput,
+          analysis: dict | None = None, writer_metadata: dict | None = None) -> list[str]:
     issues = []
     if len(reply) < 40:
         issues.append("La réponse est vide ou trop courte.")
@@ -339,6 +526,39 @@ def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInpu
         issues.append("La réponse annonce une pièce jointe alors qu'aucune n'est jointe.")
     if _PLACEHOLDER.search(reply):
         issues.append("La réponse contient un champ à compléter entre crochets ou un espace réservé.")
+    analysis = analysis or {}
+    sources = [json.dumps(facts, ensure_ascii=False), json.dumps(analysis, ensure_ascii=False), email.body,
+               " ".join(str(m.get("text", "")) for m in email.history)]
+    allowed_dates = set().union(*(_date_mentions(source) for source in sources))
+    wrong_dates = [mention for mention in _date_mentions(reply)
+                   if not any(month == mention[0] and day == mention[1] and (mention[2] is None or year == mention[2])
+                              for month, day, year in allowed_dates)]
+    if wrong_dates:
+        issues.append("Le brouillon contient une date de calendrier absente de la demande et des FAITS.")
+    allowed_times = set().union(*(_time_mentions(source) for source in sources))
+    if _time_mentions(reply) - allowed_times:
+        issues.append("Le brouillon contient un horaire absent de la demande et des FAITS.")
+    allowed_quantities = set().union(*(_quantity_mentions(source) for source in sources)) | _keyed_quantities(facts, analysis)
+    for source in sources:
+        allowed_quantities.update((float(hour), "h") for hour in re.findall(r"\b(\d{1,2})\s*(?:h|:00)\b", normalise(source)))
+    if _quantity_mentions(reply) - allowed_quantities:
+        issues.append("Le brouillon contient une capacité, une durée ou une quantité absente de la demande et des FAITS.")
+    if _FOURTH_NIGHT.search(reply):
+        options = (facts.get("stay_check") or {}).get("options", [])
+        if options and not any(option.get("remise_quatrieme_nuit") or (option.get("offer_choice_for_client") or {}).get("quatrieme_nuit_offerte")
+                               for option in options if isinstance(option, dict)):
+            issues.append("La quatrième nuit offerte est annoncée sans être applicable dans les options calculées.")
+    if re.search(r"\b(?:surclassement|upgrade)\b", reply, re.I) and (facts.get("stay_check") or {}).get("options"):
+        options = (facts.get("stay_check") or {}).get("options", [])
+        upgrade_supported = any(option.get("surclassement_possible") or (option.get("offer_choice_for_client") or {}).get("surclassement")
+                                for option in options if isinstance(option, dict))
+        if not upgrade_supported:
+            issues.append("Un surclassement est mentionné sans option disponible dans les faits calculés.")
+    if _UPGRADE_PROMISE.search(reply):
+        issues.append("Le brouillon promet un surclassement qui doit rester soumis à validation humaine.")
+    if _SCARCITY.search(reply):
+        issues.append("Le brouillon affirme une rareté ou une urgence qui n’est pas étayée par un niveau de stock précis.")
+    issues.extend(_structured_issues(reply, facts, analysis, writer_metadata))
     return issues
 
 
@@ -367,11 +587,22 @@ def prepare(email: EmailInput, today: date | None = None, request_id: int | None
     names = [name for name, _ in attachments]
     hotel_name = facts["hotel"]["nom"] or "Hôtel Azur"
     location = facts["hotel"]["lieu"] or ""
-    reply, writer_model = write(email, analysis, facts, names, hotel_name, location)
-    issues = check(reply, facts, names, email)
+    reply, writer_model, writer_metadata = write(email, analysis, facts, names, hotel_name, location)
+    issues = check(reply, facts, names, email, analysis, writer_metadata)
     if issues:
-        reply, writer_model = write(email, analysis, facts, names, hotel_name, location, feedback=issues, previous=reply)
-        issues = check(reply, facts, names, email)
+        previous_issues = issues
+        reply, writer_model, writer_metadata = write(email, analysis, facts, names, hotel_name, location,
+                                                     feedback=issues, previous=reply)
+        issues = check(reply, facts, names, email, analysis, writer_metadata)
+        analysis["quality_review"] = {"attempts": 2, "first_pass_issues": previous_issues, "final_issues": issues,
+                                     "structured_output": writer_metadata.get("structured", False),
+                                     "question_coverage": writer_metadata.get("question_coverage") or [],
+                                     "fact_claims": writer_metadata.get("fact_claims") or []}
+    else:
+        analysis["quality_review"] = {"attempts": 1, "first_pass_issues": [], "final_issues": [],
+                                      "structured_output": writer_metadata.get("structured", False),
+                                      "question_coverage": writer_metadata.get("question_coverage") or [],
+                                      "fact_claims": writer_metadata.get("fact_claims") or []}
     analysis["models"]["writer"] = writer_model
     draft.reply, draft.attachments, draft.issues, draft.facts = reply, attachments, issues, facts
     return draft

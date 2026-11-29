@@ -51,10 +51,16 @@ for index, case in enumerate(cases):
     fields = case.get("fields", {})
     wrong = {k: (draft.analysis.get(k), v) for k, v in fields.items() if (draft.analysis.get(k) or None) != (v or None)}
     ok = not (forbidden or draft.issues or wrong)
-    summary.append((case["id"], "OK" if ok else "À REVOIR", f"{time.time() - started:.0f}s"))
+    quality = draft.analysis.get("quality_review", {})
+    question_count = len(draft.analysis.get("questions") or [])
+    covered_count = sum(1 for item in quality.get("question_coverage", [])
+                        if isinstance(item, dict) and item.get("status") in {"answered", "clarification"})
+    detail = f"{time.time() - started:.0f}s · questions {covered_count}/{question_count} · contrôles restants {len(draft.issues)}"
+    summary.append((case["id"], "OK" if ok else "À REVOIR", detail))
     lines += [f"## {case['id']} — {'OK' if ok else 'À REVOIR'}", "",
               f"**Email** ({case['subject']}) : {case['body']}", "",
               f"**Modèles** : {draft.analysis.get('models')} · **Pièces jointes** : {[n for n, _ in draft.attachments] or '—'}", "",
+              f"**Couverture** : {covered_count}/{question_count} question(s) · **Tentatives de contrôle** : {quality.get('attempts', 0)}", "",
               "```", draft.reply, "```", ""]
     if case.get("previous_reply"):
         lines += ["<details><summary>Avant (ancienne version)</summary>", "", "```", case["previous_reply"], "```", "</details>", ""]
