@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from . import auth, database
 from .config import ROOT, env, on_vercel
 
-DASHBOARD_BUILD = "7.1.0"
+DASHBOARD_BUILD = "7.2.0"
 
 
 @asynccontextmanager
@@ -90,10 +90,7 @@ class QuoteInput(BaseModel):
     offer_choice: str = ""
 
 
-class ReservationInput(BaseModel):
-    client_name: str = Field(min_length=1, max_length=200)
-    client_email: str = Field(default="", max_length=254)
-    client_phone: str = Field(default="", max_length=40)
+class ReservationPriceInput(BaseModel):
     arrival: str
     departure: str
     room_type: str
@@ -101,8 +98,15 @@ class ReservationInput(BaseModel):
     adults: int = Field(ge=0, le=120)
     children: int = Field(ge=0, le=120)
     infants: int = Field(default=0, ge=0, le=30)
+    include_breakfast: bool = False
+    parking_spaces: int = Field(default=0, ge=0, le=30)
+
+
+class ReservationInput(ReservationPriceInput):
+    client_name: str = Field(min_length=1, max_length=200)
+    client_email: str = Field(default="", max_length=254)
+    client_phone: str = Field(default="", max_length=40)
     status: str = "A_CONFIRMER"
-    total_cents: int = Field(default=0, ge=0)
     note: str = Field(default="", max_length=2000)
 
 
@@ -664,29 +668,66 @@ def upcoming_reservations(page: int = 1, page_size: int = 40, query: str = "", s
     return {"items": [database.row_dict(row) for row in rows], "page": page, "page_size": page_size, "total": total}
 
 
+def _reservation_price(data: ReservationPriceInput) -> dict:
+    from datetime import date
+    from .quoting import QuoteError, price_stay
+    try:
+        arrival = date.fromisoformat(data.arrival)
+        departure = date.fromisoformat(data.departure)
+    except ValueError as exc:
+        raise HTTPException(400, "Dates de séjour invalides.") from exc
+    if departure <= arrival:
+        raise HTTPException(400, "Le départ doit être postérieur à l’arrivée.")
+    if data.adults + data.children < 1:
+        raise HTTPException(400, "Renseigne au moins un voyageur pour calculer le séjour.")
+    room_type = data.room_type.strip().upper()
+    try:
+        result = price_stay(
+            room_type, data.arrival, data.departure, data.rooms, data.adults, data.children,
+            infants=data.infants, breakfast=data.include_breakfast, parking_spaces=data.parking_spaces,
+            offer_choice="NONE", check_stock=False,
+        )
+    except QuoteError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    pricing = result["pricing"]
+    tax_included = pricing.get("total_cents") is not None
+    return {
+        "nights": pricing["nights"], "room_subtotal_cents": pricing["room_subtotal_cents"],
+        "breakfast_cents": pricing["breakfast_cents"], "parking_cents": pricing["parking_cents"],
+        "taxes_cents": pricing["taxes_cents"],
+        "total_cents": pricing["total_cents"] if tax_included else pricing["total_cents_before_taxes"],
+        "tax_included": tax_included, "seasons": pricing["seasons"],
+    }
+
+
+@app.post("/api/reservations/price")
+def preview_reservation_price(data: ReservationPriceInput, _: dict = Depends(auth.current_user)):
+    return _reservation_price(data)
+
+
 @app.post("/api/reservations")
 def create_reservation(data: ReservationInput, user: dict = Depends(auth.current_user)):
     from datetime import date
     from uuid import uuid4
     try:
-        arrival=date.fromisoformat(data.arrival); departure=date.fromisoformat(data.departure)
+        arrival = date.fromisoformat(data.arrival)
+        departure = date.fromisoformat(data.departure)
     except ValueError as exc:
-        raise HTTPException(400,"Dates de séjour invalides.") from exc
-    if departure<=arrival:
-        raise HTTPException(400,"Le départ doit être postérieur à l’arrivée.")
-    room_type=data.room_type.strip().upper()
+        raise HTTPException(400, "Dates de séjour invalides.") from exc
+    if departure <= arrival:
+        raise HTTPException(400, "Le départ doit être postérieur à l’arrivée.")
+    room_type = data.room_type.strip().upper()
     if data.status not in {"A_CONFIRMER","CONFIRMEE","SEJOUR_REALISE"}:
-        raise HTTPException(400,"Statut initial non autorisé.")
+        raise HTTPException(400, "Statut initial non autorisé.")
     _validate_reservation_timeline(data.status, arrival, departure)
-    public_id="AZR-"+date.today().strftime("%Y%m%d")+"-"+uuid4().hex[:6].upper()
+    pricing = _reservation_price(data)
+    public_id = "AZR-" + date.today().strftime("%Y%m%d") + "-" + uuid4().hex[:6].upper()
     try:
         with database.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             category=db.execute("SELECT stock,max_guests FROM room_types WHERE code=? AND active=1",(room_type,)).fetchone()
             if not category:
                 raise HTTPException(400,"Catégorie de chambre inconnue.")
-            if data.adults + data.children < 1:
-                raise HTTPException(400,"Renseigne au moins un voyageur pour créer le séjour.")
             if data.adults+data.children>category["max_guests"]*data.rooms:
                 raise HTTPException(400,"Le nombre de voyageurs dépasse la capacité des chambres.")
             if data.status in {"CONFIRMEE","SEJOUR_REALISE"}:
@@ -705,13 +746,13 @@ def create_reservation(data: ReservationInput, user: dict = Depends(auth.current
             else:
                 client_id=db.execute("INSERT INTO clients(name,email,phone) VALUES(?,?,?)",
                                      (data.client_name.strip(),data.client_email.strip().lower(),data.client_phone.strip())).lastrowid
-            db.execute("INSERT INTO reservations(public_id,client_id,arrival,departure,room_type,rooms,adults,children,infants,status,total_cents,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(public_id,client_id,data.arrival,data.departure,room_type,data.rooms,data.adults,data.children,data.infants,data.status,data.total_cents,data.note.strip()))
+            db.execute("INSERT INTO reservations(public_id,client_id,arrival,departure,room_type,rooms,adults,children,infants,status,total_cents,breakfast,parking_spaces,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(public_id,client_id,data.arrival,data.departure,room_type,data.rooms,data.adults,data.children,data.infants,data.status,pricing["total_cents"],int(data.include_breakfast),data.parking_spaces,data.note.strip()))
             db.execute("INSERT INTO journal(level,operation,message) VALUES('INFO','RESERVATION_MANUELLE',?)",(f"Séjour {public_id} créé par {user['email']} · statut {data.status}.",))
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(500,f"La réservation n’a pas été enregistrée : {exc}") from exc
-    return {"ok":True,"public_id":public_id}
+    return {"ok":True,"public_id":public_id,"total_cents":pricing["total_cents"],"tax_included":pricing["tax_included"]}
 
 
 @app.patch("/api/reservations/{public_id}/status")

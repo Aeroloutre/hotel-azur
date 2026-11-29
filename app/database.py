@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS reservations (
     id INTEGER PRIMARY KEY, public_id TEXT NOT NULL UNIQUE, client_id INTEGER REFERENCES clients(id), arrival TEXT NOT NULL,
     departure TEXT NOT NULL, room_type TEXT NOT NULL REFERENCES room_types(code), rooms INTEGER NOT NULL CHECK(rooms > 0),
     adults INTEGER NOT NULL DEFAULT 0, children INTEGER NOT NULL DEFAULT 0, infants INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL, total_cents INTEGER NOT NULL DEFAULT 0, is_simulation INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL, total_cents INTEGER NOT NULL DEFAULT 0, breakfast INTEGER NOT NULL DEFAULT 0,
+    parking_spaces INTEGER NOT NULL DEFAULT 0, is_simulation INTEGER NOT NULL DEFAULT 0,
     note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS demo_reservation_imports (forecast_reservation_id INTEGER PRIMARY KEY REFERENCES forecast_reservations(id), reservation_id INTEGER NOT NULL UNIQUE REFERENCES reservations(id), imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS quotes (
@@ -296,6 +297,11 @@ def initialize() -> None:
     """Create tables and default reference data (idempotent, cheap on an existing base)."""
     with connect() as db:
         db.executescript(SCHEMA)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(reservations)").fetchall()}
+        if "breakfast" not in columns:
+            db.execute("ALTER TABLE reservations ADD COLUMN breakfast INTEGER NOT NULL DEFAULT 0")
+        if "parking_spaces" not in columns:
+            db.execute("ALTER TABLE reservations ADD COLUMN parking_spaces INTEGER NOT NULL DEFAULT 0")
         db.executemany(
             "INSERT OR IGNORE INTO room_types(code,label,stock,max_guests) VALUES(?,?,?,?)",
             [("STANDARD", "Standard", 30, 2), ("SUPERIEURE", "Supérieure", 20, 2), ("SUITE_VUE_MER", "Suite Vue Mer", 10, 4)],

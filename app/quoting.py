@@ -48,7 +48,7 @@ def seasons_for(start: date, end: date, settings: dict) -> list[str]:
 
 def price_stay(room_type: str, arrival: str, departure: str, rooms: int, adults: int, children: int, *,
                infants: int = 0, breakfast: bool = False, parking_spaces: int = 0, audience: str = "INDIVIDUEL",
-               offer_choice: str = "", settings: dict | None = None) -> dict:
+               offer_choice: str = "", settings: dict | None = None, check_stock: bool = True) -> dict:
     """Availability + deterministic price for one category.
 
     Returns {"available": True, "pricing": {...}} or
@@ -69,10 +69,11 @@ def price_stay(room_type: str, arrival: str, departure: str, rooms: int, adults:
     guests = adults + children
     if not room or guests < 1 or guests > int(room["max_guests"]) * rooms:
         raise QuoteError("Le nombre de voyageurs dépasse la capacité des chambres demandées.")
-    availability = check_availability(room_type, start, end, rooms)
-    if not availability["available"]:
-        return {"available": False, "room_type": room_type, "unavailable_nights": [n["date"] for n in availability["unavailable_nights"]],
-                "alternatives": alternatives(room_type, start, end, rooms, guests)}
+    if check_stock:
+        availability = check_availability(room_type, start, end, rooms)
+        if not availability["available"]:
+            return {"available": False, "room_type": room_type, "unavailable_nights": [n["date"] for n in availability["unavailable_nights"]],
+                    "alternatives": alternatives(room_type, start, end, rooms, guests)}
     if settings.get("rates_json", {}).get("source") != "VALIDEE" or settings.get("season_calendar_json", {}).get("source") != "VALIDEE":
         raise QuoteError("Valide les tarifs et le calendrier des saisons dans le référentiel avant de calculer un devis.", 409)
     try:
