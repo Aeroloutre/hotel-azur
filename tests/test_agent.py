@@ -32,9 +32,10 @@ class ScriptedLLM:
     """Returns the analysis for JSON calls and the queued replies for writer calls."""
 
     def __init__(self, data: dict, replies: list[str]):
-        self.data, self.replies, self.writer_calls = data, list(replies), []
+        self.data, self.replies, self.writer_calls, self.analysis_calls = data, list(replies), [], 0
 
     def chat_json(self, messages, purpose="analyzer", timeout=90):
+        self.analysis_calls += 1
         return dict(self.data), "fake/analyzer"
 
     def chat(self, messages, purpose="writer", json_mode=False, temperature=0.4, timeout=90):
@@ -252,6 +253,67 @@ class InboxTests(DbCase):
             row = db.execute("SELECT status,client_id,analysis_json FROM requests").fetchone()
         self.assertEqual(row["status"], "A_VALIDER")
         self.assertEqual(json.loads(row["analysis_json"])["models"]["writer"], "fake/writer")
+
+    def test_persisted_processed_email_is_skipped_after_restart(self):
+        from app.gmail import IncomingEmail
+        email = IncomingEmail("m1", "t1", "<m1@x>", "Hôtel Azur — séjour", "Camille", "camille@example.com",
+                              "camille@example.com", "Une Standard du 10 au 13 janvier pour 2 adultes ?")
+        gmail_before_restart = FakeGmail(email)
+        llm_before_restart = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nVoici votre devis de 375 €, en pièce jointe.\n\nL’équipe"])
+        with patch.object(inbox, "gmail", gmail_before_restart), patch.object(llm, "chat_json", llm_before_restart.chat_json), \
+                patch.object(llm, "chat", llm_before_restart.chat):
+            first = inbox.process_inbox()
+        self.assertEqual(first["drafts"], 1)
+        self.assertEqual(llm_before_restart.analysis_calls, 1)
+        self.assertEqual(len(llm_before_restart.writer_calls), 1)
+
+        # A new service object represents a restarted app. Even a deleted Gmail draft
+        # does not make the already-processed source email eligible again.
+        gmail_after_restart = FakeGmail(email)
+        llm_after_restart = ScriptedLLM(analysis(), [])
+        with patch.object(inbox, "gmail", gmail_after_restart), patch.object(llm, "chat_json", llm_after_restart.chat_json), \
+                patch.object(llm, "chat", llm_after_restart.chat):
+            second = inbox.process_inbox()
+        self.assertEqual((second["drafts"], second["created"], second["skipped"]), (0, 0, 1))
+        self.assertEqual(llm_after_restart.analysis_calls, 0)
+        self.assertEqual(llm_after_restart.writer_calls, [])
+        self.assertEqual(len(gmail_after_restart.drafts), 0)
+
+    def test_concurrent_claims_reserve_message_for_one_worker(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from app.gmail import IncomingEmail
+        email = IncomingEmail("m-race", "t-race", "<race@x>", "Hôtel Azur — séjour", "Camille", "camille@example.com",
+                              "camille@example.com", "Une question")
+        barrier = Barrier(2)
+
+        def claim():
+            barrier.wait()
+            return inbox._claim_request(email)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claims = list(pool.map(lambda _: claim(), range(2)))
+        self.assertEqual(sum(row is not None for row in claims), 1)
+        with database.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) AS n FROM requests WHERE source_message_id='m-race'").fetchone()["n"], 1)
+
+    def test_stale_in_progress_email_can_resume_after_crash(self):
+        from app.gmail import IncomingEmail
+        email = IncomingEmail("m-stale", "t-stale", "<stale@x>", "Hôtel Azur — séjour", "Camille", "camille@example.com",
+                              "camille@example.com", "Une Standard du 10 au 13 janvier pour 2 adultes ?")
+        with database.connect() as db:
+            db.execute(
+                "INSERT INTO requests(source,source_message_id,thread_id,subject,body,status,updated_at) "
+                "VALUES('GMAIL','m-stale','t-stale',?,?, 'ANALYSE_EN_COURS',datetime('now','-16 minutes'))",
+                (email.subject, email.body),
+            )
+        fake_gmail = FakeGmail(email)
+        fake_llm = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nVoici votre devis de 375 €, en pièce jointe.\n\nL’équipe"])
+        with patch.object(inbox, "gmail", fake_gmail), patch.object(llm, "chat_json", fake_llm.chat_json), \
+                patch.object(llm, "chat", fake_llm.chat):
+            result = inbox.process_inbox()
+        self.assertEqual((result["drafts"], result["errors"]), (1, []))
+        self.assertEqual((fake_llm.analysis_calls, len(fake_llm.writer_calls)), (1, 1))
 
 
 if __name__ == "__main__":

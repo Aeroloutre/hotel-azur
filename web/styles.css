@@ -71,3 +71,17 @@
 
 .hotel-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}.occupancy-rate-card>strong{margin-bottom:8px}.occupancy-rate-track{height:5px;margin:0 0 7px;border-radius:99px;background:#edf1f6;overflow:hidden}.occupancy-rate-track span{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4f7ff0,#34a981);transition:width .35s ease}@media(max-width:1100px){.hotel-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:760px){.hotel-metrics{grid-template-columns:1fr 1fr}}
 .menu-summary{cursor:pointer;list-style:none}.menu-summary::-webkit-details-marker{display:none}.menu-summary-toggle{color:#3568e8;font-size:12px;font-weight:600;white-space:nowrap}.menu-summary-toggle i{display:inline-block;font-style:normal;transition:transform .15s}.hotel-menus-panel[open] .menu-summary-toggle i{transform:rotate(180deg)}.hotel-menus-panel .when-open,.hotel-menus-panel[open] .when-closed{display:none}.hotel-menus-panel[open] .when-open{display:inline}.menu-help{margin:12px 0 0;color:#7b8796;font-size:12px}
+
+/* Room category cards follow the same calm, labelled form treatment as the hotel information section. */
+.room-categories-section .config-help{max-width:760px;line-height:1.6;margin:0 0 14px}
+.room-profile-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.room-profile-card{min-width:0;display:grid;align-content:start;gap:12px;padding:15px;border:1px solid #e9edf3;border-radius:14px;background:#fcfdff}
+.room-profile-head{display:grid;gap:4px;padding-bottom:11px;border-bottom:1px solid #edf0f4}
+.room-profile-head b{font:700 12px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#354357}
+.room-profile-head span{font-size:9px;color:#8b97a5;line-height:1.45}
+.room-profile-card label{display:block;min-width:0;color:#728093;font-size:9px;font-weight:600}
+.room-profile-card input,.room-profile-card textarea{display:block;width:100%;margin-top:6px;padding:9px 10px;border:1px solid #e5e9ef;border-radius:9px;background:#fff;color:#425065;font:11px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;outline:none}
+.room-profile-card input:focus,.room-profile-card textarea:focus{border-color:#88a4e8;box-shadow:0 0 0 3px #3568e814}
+.room-profile-card textarea{min-height:92px;resize:vertical;line-height:1.55}
+@media(max-width:1100px){.room-profile-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.room-profile-grid{grid-template-columns:1fr}.room-profile-card{padding:13px}}

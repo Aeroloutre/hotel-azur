@@ -13,7 +13,38 @@ from .agent import Draft, EmailInput, prepare
 from .config import env, flag
 from .quoting import quote_pdf
 
-DONE = {"IGNORE", "CLOTURE"}
+DONE = {"IGNORE", "CLOTURE", "A_VALIDER", "A_QUALIFIER"}
+PROCESSING_LEASE_MINUTES = 15
+
+
+def _claim_request(email: gmail.IncomingEmail) -> dict | None:
+    """Atomically reserve a Gmail message for one worker.
+
+    The unique Gmail ID is the durable idempotency key. A recent ANALYSE_EN_COURS
+    row belongs to another worker and is left alone; a stale one can be resumed
+    after a crashed process. Requests with saved reply text resume draft creation
+    without calling the language model again.
+    """
+    with database.connect() as db:
+        inserted = db.execute(
+            "INSERT OR IGNORE INTO requests(source,source_message_id,thread_id,subject,body,status) "
+            "VALUES('GMAIL',?,?,?,?, 'ANALYSE_EN_COURS')",
+            (email.message_id, email.thread_id, email.subject, email.body),
+        ).rowcount == 1
+        row = db.execute("SELECT * FROM requests WHERE source_message_id=?", (email.message_id,)).fetchone()
+        if not row or row["status"] in DONE:
+            return None
+        if inserted:
+            return row
+        claimed = db.execute(
+            "UPDATE requests SET status='ANALYSE_EN_COURS',error='',updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND status NOT IN ('IGNORE','CLOTURE') AND "
+            "(status!='ANALYSE_EN_COURS' OR updated_at < datetime('now', ?))",
+            (row["id"], f"-{PROCESSING_LEASE_MINUTES} minutes"),
+        ).rowcount
+        if not claimed:
+            return None
+        return db.execute("SELECT * FROM requests WHERE id=?", (row["id"],)).fetchone()
 
 
 def _client_id(db, name: str, address: str) -> int:
@@ -71,9 +102,13 @@ def process_inbox(limit: int | None = None) -> dict:
             if not gmail.subject_matches(email.subject) or (email.sender_email == me and not test_mode):
                 result["skipped"] += 1
                 continue
+            claimed = _claim_request(email)
+            if not claimed:
+                result["skipped"] += 1
+                continue
             handled += 1
-            if handle(svc, email, existing):
-                result["created"] += 0 if existing else 1
+            if handle(svc, email, claimed):
+                result["created"] += 1 if not existing else 0
                 result["drafts"] += 1
             else:
                 result["skipped"] += 1
