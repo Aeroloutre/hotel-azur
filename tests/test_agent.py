@@ -124,11 +124,11 @@ class AgentTests(DbCase):
 
     def test_fourth_night_is_offered_in_low_season_for_individuals(self):
         draft, _ = self.run_agent(analysis(room_type="SUITE_VUE_MER", departure="2027-01-14", adults=2),
-                                  ["Bonjour,\n\nPour quatre nuits, la quatrième vous est offerte.\n\nCordialement"])
+                                  ["Bonjour,\n\nPour quatre nuits, la quatrième vous est offerte.\n\nCordialement"], persist=False)
         option = draft.facts["stay_check"]["options"][0]
         self.assertEqual(option["remise_quatrieme_nuit"], "240 €")
 
-    def test_numeric_dates_and_eligible_low_season_offers_reach_the_writer(self):
+    def test_date_style_and_hotel_favorable_low_season_offer_are_used(self):
         body = "Je souhaite une chambre Supérieure du 10 janvier 2027 au 14 janvier 2027 pour 2 personnes."
         draft, fake = self.run_agent(
             analysis(room_type="SUPERIEURE", departure="2027-01-14", adults=2),
@@ -136,16 +136,17 @@ class AgentTests(DbCase):
              "Bonjour, votre séjour du 10 janvier 2027 au 14 janvier 2027 est disponible. Le devis indicatif est joint."],
             body, persist=False)
         self.assertEqual(draft.issues, [])
-        self.assertIn("10 janvier 2027 au 14 janvier 2027", draft.reply)
-        self.assertIn("quatrième nuit est offerte", draft.reply)
+        self.assertIn("10 Janvier 2027 au 14 Janvier 2027", draft.reply)
+        self.assertNotIn("quatrième nuit est offerte", draft.reply)
         self.assertIn("surclassement vers Suite Vue Mer", draft.reply)
-        self.assertIn("pas cumulables", draft.reply)
+        option = draft.facts["stay_check"]["options"][0]
+        self.assertEqual(option["offre_appliquee"], "UPGRADE")
         self.assertTrue(draft.analysis["quality_review"]["offer_completion_used"])
         writer_facts = json.loads(fake.writer_calls[0][1]["content"].split("FAITS (seule source autorisée) :\n", 1)[1].split("\n\nHISTORIQUE", 1)[0])
         self.assertIn("options_et_offres", writer_facts)
         offers = writer_facts["options_et_offres"][0]["offres_applicables"]
-        self.assertTrue(any("quatrième nuit offerte" in offer for offer in offers))
-        self.assertTrue(any("surclassement possible" in offer for offer in offers))
+        self.assertFalse(any("quatrième nuit offerte" in offer for offer in offers))
+        self.assertTrue(any("surclassement proposé" in offer for offer in offers))
 
     def test_two_possible_periods_are_both_priced_with_one_quote_each(self):
         data = analysis(arrival="2027-07-04", departure="2027-07-07", other_date_options=[{"arrival": "2027-07-11", "departure": "2027-07-14"}])

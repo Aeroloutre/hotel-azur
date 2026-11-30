@@ -147,6 +147,7 @@ def _pricing_summary(result: dict, analysis: dict, rooms: int) -> dict:
         "taxe_de_sejour": euros(p.get("taxes_cents")),
         "remise_quatrieme_nuit": euros(p.get("discount_cents")) if p.get("discount_cents") else None,
         "surclassement_possible": result.get("upgrade_room") if p.get("upgrade_available") else None,
+        "offre_appliquee": p.get("offer_choice"),
         "total": euros(p.get("total_cents") if p.get("total_cents") is not None else p.get("total_cents_before_taxes")),
         "lit_bebe": "gratuit, sur demande" if analysis.get("infants") else None,
     }
@@ -159,17 +160,12 @@ def _price(category: str, arrival: str, departure: str, analysis: dict, audience
     rooms = max(_int(analysis.get("rooms")) or 1, math.ceil((adults + children) / CAPACITY[category]))
     kwargs = dict(infants=_int(analysis.get("infants")) or 0, breakfast=analysis.get("breakfast") is True,
                   parking_spaces=_int(analysis.get("parking_spaces")) or 0, audience=audience)
-    result = price_stay(category, arrival, departure, rooms, adults, children, offer_choice="NONE", **kwargs)
+    # Prefer the upgrade when its inventory is available, preserving room revenue;
+    # otherwise AUTO applies the fourth-night offer when the stay is eligible.
+    result = price_stay(category, arrival, departure, rooms, adults, children, offer_choice="AUTO", **kwargs)
     if not result["available"]:
         return result, rooms
     options = result["pricing"].get("offer_options", {})
-    fourth = options.get("FOURTH_NIGHT", {}).get("eligible")
-    upgrade = options.get("UPGRADE", {}).get("eligible")
-    # 4th night applied when it is the only advantage; if both apply, the client chooses
-    choice = "FOURTH_NIGHT" if fourth and not upgrade else "NONE"
-    if choice != "NONE":
-        result = price_stay(category, arrival, departure, rooms, adults, children, offer_choice=choice, **kwargs)
-    result["both_offers"] = bool(fourth and upgrade and choice == "NONE")
     result["upgrade_room"] = ROOM_LABELS.get(options.get("UPGRADE", {}).get("room_type") or "", None)
     result["fourth_discount"] = options.get("FOURTH_NIGHT", {}).get("discount_cents")
     return result, rooms
@@ -230,15 +226,6 @@ def stay_check(analysis: dict, today: date) -> tuple[dict | None, list[dict]]:
                                                  for a in result["alternatives"]]})
                 continue
             option = {"disponible": True, **_pricing_summary(result, analysis, rooms)}
-            if result["both_offers"]:
-                p = result["pricing"]
-                total = p["total_cents"] if p.get("total_cents") is not None else p["total_cents_before_taxes"]
-                option["total_sans_avantage"] = option.pop("total")
-                option["offer_choice_for_client"] = {
-                    "quatrieme_nuit_offerte": {"total": euros(total - result["fourth_discount"]), "economie": euros(result["fourth_discount"])},
-                    "surclassement": {"categorie": result["upgrade_room"], "total": euros(total),
-                                      "condition": "selon disponibilité confirmée par l'équipe"},
-                    "regle": "au choix du client, non cumulables"}
             options.append(option)
             if len(quotes) < 3:  # rooms asked → a quote PDF for each priced option (3 at most)
                 quotes.append({"result": result, "rooms": rooms, "arrival": arrival, "departure": departure, "option": option})
@@ -300,12 +287,12 @@ def write(email: EmailInput, analysis: dict, facts: dict, attachment_names: list
     try:
         envelope = llm.parse_json(text)
     except (llm.LLMUnavailable, ValueError, TypeError):
-        fallback = "" if text.lstrip().startswith("{") else clean_reply(text)
+        fallback = "" if text.lstrip().startswith("{") else clean_reply(text, analysis.get("language", "fr"))
         return fallback, used, {"structured": False, "question_coverage": [], "fact_claims": []}
     reply = envelope.get("reply")
     if not isinstance(reply, str):
-        return clean_reply(text), used, {"structured": False, "question_coverage": [], "fact_claims": []}
-    return clean_reply(reply), used, {
+        return clean_reply(text, analysis.get("language", "fr")), used, {"structured": False, "question_coverage": [], "fact_claims": []}
+    return clean_reply(reply, analysis.get("language", "fr")), used, {
         "structured": True,
         "question_coverage": envelope.get("question_coverage"),
         "fact_claims": envelope.get("fact_claims"),
@@ -336,15 +323,12 @@ def _writer_facts(facts: dict, attachment_names: list[str]) -> dict:
     for option in (facts.get("stay_check") or {}).get("options", []):
         if not isinstance(option, dict) or not option.get("disponible"):
             continue
-        choices = option.get("offer_choice_for_client") or {}
         offers = []
-        if option.get("remise_quatrieme_nuit") or choices.get("quatrieme_nuit_offerte"):
+        if option.get("offre_appliquee") == "FOURTH_NIGHT":
             offers.append("quatrième nuit offerte pour un séjour individuel d'au moins quatre nuits entièrement en basse saison")
-        upgrade = option.get("surclassement_possible") or choices.get("surclassement", {}).get("categorie")
+        upgrade = option.get("surclassement_possible") if option.get("offre_appliquee") == "UPGRADE" else None
         if upgrade:
-            offers.append(f"surclassement possible vers {upgrade} dès quatre nuits, sous réserve de validation de disponibilité par l'équipe")
-        if len(offers) > 1 or choices.get("regle"):
-            offers.append("avantages au choix du client, non cumulables")
+            offers.append(f"surclassement proposé vers {upgrade}, sous réserve de confirmation finale par l'équipe")
         offer_options.append({"categorie": option.get("categorie"), "offres_applicables": offers})
     if offer_options:
         cleaned["options_et_offres"] = offer_options
@@ -367,10 +351,36 @@ def _writer_facts(facts: dict, attachment_names: list[str]) -> dict:
     return cleaned
 
 
-def clean_reply(text: str) -> str:
+def clean_reply(text: str, language: str = "fr") -> str:
     text = re.sub(r"^\s*(objet|subject)\s*:.*\n+", "", text.strip(), flags=re.I)
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if str(language).lower().startswith("fr"):
+        text = _format_french_dates(text)
+    return text
+
+
+_FRENCH_MONTH_NAMES = ("Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre")
+
+
+def _format_french_dates(text: str) -> str:
+    def full(day: str, month: int, year: str) -> str:
+        if not 1 <= month <= 12:
+            return f"{day} {month} {year}"
+        return f"{int(day)} {_FRENCH_MONTH_NAMES[month - 1]} {year}"
+
+    text = _ISO_DATE.sub(lambda m: full(m.group(3), int(m.group(2)), m.group(1)), text)
+    text = _NUMERIC_DATE.sub(lambda m: full(m.group(1), int(m.group(2)), m.group(3)), text)
+    month_numbers = {name: number for number, names in enumerate((
+        ("janvier", "janv"), ("février", "fevrier", "fevr"), ("mars",), ("avril", "avr"), ("mai",),
+        ("juin",), ("juillet", "juil"), ("août", "aout"), ("septembre", "sept"), ("octobre", "oct"),
+        ("novembre", "nov"), ("décembre", "decembre", "déc")), 1) for name in names}
+    month_pattern = "|".join(sorted((re.escape(name) for name in month_numbers), key=len, reverse=True))
+    range_pattern = re.compile(rf"\b(\d{{1,2}})(?:er)?\s+au\s+(\d{{1,2}})(?:er)?\s+({month_pattern})\s+(20\d{{2}})\b", re.I)
+    text = range_pattern.sub(lambda m: f"{full(m.group(1), month_numbers[m.group(3).casefold()], m.group(4))} au {full(m.group(2), month_numbers[m.group(3).casefold()], m.group(4))}", text)
+    text = re.sub(rf"\b(\d{{1,2}})(?:er)?\s+({month_pattern})\s+(20\d{{2}})\b",
+                  lambda m: full(m.group(1), month_numbers[m.group(2).casefold()], m.group(3)), text, flags=re.I)
+    return text
 
 
 # --------------------------------------------------------------------------- 4. check
@@ -522,9 +532,8 @@ def _eligible_offers(facts: dict) -> tuple[bool, list[str]]:
     for option in (facts.get("stay_check") or {}).get("options", []):
         if not isinstance(option, dict) or not option.get("disponible"):
             continue
-        choices = option.get("offer_choice_for_client") or {}
-        fourth |= bool(option.get("remise_quatrieme_nuit") or choices.get("quatrieme_nuit_offerte"))
-        upgrade = option.get("surclassement_possible") or choices.get("surclassement", {}).get("categorie")
+        fourth |= option.get("offre_appliquee") == "FOURTH_NIGHT"
+        upgrade = option.get("surclassement_possible") if option.get("offre_appliquee") == "UPGRADE" else None
         if upgrade and upgrade not in upgrades:
             upgrades.append(upgrade)
     return fourth, upgrades
@@ -536,12 +545,10 @@ def _offer_addendum(facts: dict, reply: str) -> str:
     normalized = normalise(reply)
     missing = []
     if fourth and not _FOURTH_NIGHT.search(reply):
-        missing.append("La quatrième nuit est offerte pour ce séjour.")
+        missing.append("Le devis inclut la quatrième nuit offerte.")
     if upgrades and not re.search(r"\b(?:surclassement|upgrade)\b", normalized):
         targets = " ou ".join(upgrades)
-        missing.append(f"Un surclassement vers {targets} peut aussi être étudié, sous réserve de confirmation de disponibilité par notre équipe.")
-    if fourth and upgrades and not re.search(r"non.?cumul|au choix|cannot be combined|choose one", normalized):
-        missing.append("Ces avantages sont au choix et ne sont pas cumulables.")
+        missing.append(f"Le devis inclut un surclassement vers {targets}, sous réserve de confirmation finale de disponibilité par notre équipe.")
     return " ".join(missing)
 
 
@@ -659,8 +666,6 @@ def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInpu
         issues.append("Une quatrième nuit offerte applicable n'est pas présentée au client.")
     if upgrade_categories and not re.search(r"\b(?:surclassement|upgrade)\b", reply, re.I):
         issues.append("Un surclassement applicable n'est pas présenté au client.")
-    if fourth_eligible and upgrade_categories and not re.search(r"non.?cumul|au choix|cannot be combined|choose one", normalise(reply)):
-        issues.append("Les deux offres applicables doivent être présentées comme un choix non cumulable.")
     if re.search(r"\b(?:surclassement|upgrade)\b", reply, re.I) and (facts.get("stay_check") or {}).get("options"):
         options = (facts.get("stay_check") or {}).get("options", [])
         upgrade_supported = any(option.get("surclassement_possible") or (option.get("offer_choice_for_client") or {}).get("surclassement")

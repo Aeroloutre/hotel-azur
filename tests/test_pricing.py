@@ -58,6 +58,15 @@ class PricingTests(unittest.TestCase):
         self.assertEqual(result["upgrade"], "VALIDATION_HUMAINE_REQUISE")
         self.assertFalse(result["reservation_confirmed"])
 
+    def test_auto_prefers_upgrade_over_free_night_when_both_are_eligible(self):
+        result = calculate_quote("2026-01-10", "2026-01-14", "STANDARD", 1, 2, 0,
+                                 {"BASSE_SAISON":12000}, ["BASSE_SAISON"] * 4, 2,
+                                 audience="INDIVIDUEL", offer_choice="AUTO", upgrade_available=True,
+                                 upgrade_room_type="SUPERIEURE")
+        self.assertEqual(result["offer_choice"], "UPGRADE")
+        self.assertEqual(result["discount_cents"], 0)
+        self.assertEqual(result["upgrade_room_type"], "SUPERIEURE")
+
     def test_no_free_night_when_stay_crosses_season(self):
         result = self.quote(["BASSE_SAISON"] * 3 + ["HAUTE_SAISON"])
         self.assertEqual(result["discount_cents"], 0)
