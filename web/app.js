@@ -283,3 +283,4 @@ document.querySelectorAll("[data-menu-pdf]").forEach(button=>button.addEventList
 boot();
 // Hotel menus are folded by default; the PDF loads on first opening.
 $("hotelMenus")?.addEventListener("toggle",()=>{const viewer=$("menuPdfViewer");if($("hotelMenus").open&&viewer&&!viewer.getAttribute("src"))viewer.src=viewer.dataset.src;});
+$("roomCategoriesDocument")?.addEventListener("toggle",()=>{const viewer=$("roomCategoriesPdfViewer");if($("roomCategoriesDocument").open&&viewer&&!viewer.getAttribute("src"))viewer.src=viewer.dataset.src;});

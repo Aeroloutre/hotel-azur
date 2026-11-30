@@ -4,6 +4,7 @@ import re
 import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date
+from io import BytesIO
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, Response as RawResponse
@@ -438,10 +439,22 @@ def hotel_document_pdf(document_id: str, _: dict = Depends(auth.current_user)):
         "restaurant-en": ROOT / "app" / "documents" / "Hotel_Azur_Carte_Restaurant_EN.pdf",
         "spa-fr": ROOT / "app" / "documents" / "Hotel_Azur_Carte_Spa.pdf",
         "spa-en": ROOT / "app" / "documents" / "Hotel_Azur_Carte_Spa_EN.pdf",
+        "room-categories": ROOT / "app" / "documents" / "Hotel_Azur_Categories_Chambres.pdf",
     }
     path = documents.get(document_id)
     if not path or not path.is_file():
         raise HTTPException(404, "Carte PDF introuvable.")
+    if document_id == "room-categories":
+        from pypdf import PdfReader, PdfWriter
+        reader = PdfReader(str(path))
+        if not reader.pages:
+            raise HTTPException(404, "Aucune page disponible dans le PDF des chambres.")
+        writer = PdfWriter()
+        writer.add_page(reader.pages[0])
+        output = BytesIO()
+        writer.write(output)
+        return RawResponse(output.getvalue(), media_type="application/pdf",
+                           headers={"Content-Disposition": 'inline; filename="Hotel_Azur_Categories_Chambres_page1.pdf"'})
     return FileResponse(path, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{path.name}"'})
 
 

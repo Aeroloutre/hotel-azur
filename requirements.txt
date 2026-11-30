@@ -3,3 +3,4 @@ uvicorn>=0.34,<1
 google-api-python-client>=2.160,<3
 google-auth>=2.38,<3
 reportlab>=4.2,<5
+pypdf>=5,<7
