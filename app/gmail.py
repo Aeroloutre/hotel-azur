@@ -14,6 +14,7 @@ from email import policy
 from email.header import Header, decode_header
 from email.message import EmailMessage
 from email.utils import parseaddr
+from html import escape as html_escape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -203,6 +204,13 @@ def _raw_reply(email: IncomingEmail, text: str, attachments: list[tuple[str, byt
     outgoing["In-Reply-To"] = email.rfc_message_id
     outgoing["References"] = email.rfc_message_id
     outgoing.set_content(text)
+    logo_path = ROOT / "web" / "azur-script-mark.png"
+    if logo_path.is_file():
+        html = html_escape(text).replace("\n", "<br>\n")
+        html += '<br><br><img src="cid:hotel-azur-logo" alt="Hôtel Azur" width="110" style="width:110px;height:auto">'
+        outgoing.add_alternative(f"<html><body>{html}</body></html>", subtype="html")
+        outgoing.get_payload()[-1].add_related(logo_path.read_bytes(), maintype="image", subtype="png",
+                                               cid="<hotel-azur-logo>", disposition="inline")
     for filename, data in attachments:
         outgoing.add_attachment(data, maintype="application", subtype="pdf", filename=filename)
     subject = email.subject if email.subject.lower().startswith("re:") else "Re: " + email.subject

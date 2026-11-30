@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import io
+import base64
 import json
 import os
 import tempfile
 import unittest
 from datetime import date
+from email import policy as email_policy
+from email.parser import BytesParser
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from app import agent, database, inbox, llm
+from app import agent, database, inbox, llm, gmail
 from app.agent import EmailInput
 
 TODAY = date(2026, 11, 28)
@@ -198,6 +201,18 @@ class CheckTests(unittest.TestCase):
         email = EmailInput("s", "b")
         self.assertEqual(agent.check("Notre équipe vous confirmera la réservation dès réception de votre accord, avec plaisir.", {}, [], email), [])
 
+
+class GmailSignatureTests(unittest.TestCase):
+    def test_reply_contains_the_hotel_logo_as_an_inline_signature_image(self):
+        email = gmail.IncomingEmail("m1", "t1", "<m1@example.com>", "Demande", "Client",
+                                    "client@example.com", "client@example.com", "Bonjour")
+        raw = gmail._raw_reply(email, "Bonjour,\n\nVotre demande est notée.\n\nL'équipe de réception", [])
+        message = BytesParser(policy=email_policy.default).parsebytes(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
+        html = message.get_body(preferencelist=("html",)).get_content()
+        images = [part for part in message.walk() if part.get_content_type() == "image/png"]
+        self.assertIn("cid:hotel-azur-logo", html)
+        self.assertEqual(len(images), 1)
+        self.assertEqual(images[0]["Content-ID"], "<hotel-azur-logo>")
 
 class ProviderFallbackTests(unittest.TestCase):
     def test_quota_error_falls_back_to_next_provider(self):
