@@ -15,6 +15,8 @@ from .config import ROOT, env, on_vercel
 
 COOKIE_NAME = "azur_session"
 COOKIE_MAX_AGE = 12 * 60 * 60
+PASSWORD_RESET_TTL = 30 * 60
+PASSWORD_RESET_COOLDOWN = 60
 DATA_DIR = ROOT / "data"
 SETUP_PATH = DATA_DIR / "setup.key"
 SIGNING_PATH = DATA_DIR / "session.secret"
@@ -132,6 +134,41 @@ def login(email: str, password: str, response: Response, secure: bool = False) -
     if not hmac.compare_digest(candidate, row["password_hash"]):
         raise HTTPException(401, "Identifiants incorrects.")
     response.set_cookie(COOKIE_NAME, _session_token(row["id"]), max_age=COOKIE_MAX_AGE, httponly=True, secure=secure, samesite="strict", path="/")
+
+
+def request_password_reset(email: str) -> tuple[str, str] | None:
+    """Create a short-lived, single-use token; return (email, token) only for an existing account."""
+    email = _normalise_email(email)
+    now = int(time.time())
+    with database.connect() as db:
+        user = db.execute("SELECT id,email FROM local_users WHERE email=?", (email,)).fetchone()
+        if not user:
+            return None
+        recent = db.execute("SELECT requested_at FROM password_resets WHERE user_id=? ORDER BY requested_at DESC LIMIT 1",
+                            (user["id"],)).fetchone()
+        if recent and now - int(recent["requested_at"]) < PASSWORD_RESET_COOLDOWN:
+            return None
+        token = secrets.token_urlsafe(32)
+        db.execute("UPDATE password_resets SET used_at=COALESCE(used_at,?) WHERE user_id=?", (now, user["id"]))
+        db.execute("INSERT INTO password_resets(user_id,token_hash,requested_at,expires_at) VALUES(?,?,?,?)",
+                   (user["id"], hashlib.sha256(token.encode()).hexdigest(), now, now + PASSWORD_RESET_TTL))
+    return user["email"], token
+
+
+def reset_password(token: str, password: str) -> None:
+    if len(password) < 12:
+        raise HTTPException(400, "Le mot de passe doit contenir au moins 12 caractères.")
+    token_hash = hashlib.sha256(token.strip().encode()).hexdigest()
+    now = int(time.time())
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 260_000)
+    with database.connect() as db:
+        reset = db.execute("SELECT id,user_id FROM password_resets WHERE token_hash=? AND used_at IS NULL AND expires_at>?",
+                           (token_hash, now)).fetchone()
+        if not reset:
+            raise HTTPException(400, "Ce lien de réinitialisation est invalide ou expiré.")
+        db.execute("UPDATE local_users SET salt_hex=?,password_hash=? WHERE id=?", (salt.hex(), digest.hex(), reset["user_id"]))
+        db.execute("UPDATE password_resets SET used_at=? WHERE user_id=? AND used_at IS NULL", (now, reset["user_id"]))
 
 
 def logout(response: Response) -> None:

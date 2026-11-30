@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, Response as RawResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, database
+from . import auth, database, gmail
 from .config import ROOT, env, on_vercel
 
 DASHBOARD_BUILD = "7.2.0"
@@ -53,6 +53,15 @@ class SetupInput(BaseModel):
 class LoginInput(BaseModel):
     email: str
     password: str
+
+
+class PasswordResetRequestInput(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class PasswordResetInput(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=12, max_length=256)
 
 
 class InvitationInput(BaseModel):
@@ -155,6 +164,36 @@ def create_account_invitation(data: InvitationInput, user: dict = Depends(auth.c
 def login(data: LoginInput, request: Request, response: Response):
     secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     auth.login(data.email, data.password, response, secure=secure)
+    return {"ok": True}
+
+
+@app.post("/api/auth/password-reset/request")
+def request_password_reset(data: PasswordResetRequestInput):
+    # Resolve Gmail before checking whether the address belongs to an account so that
+    # missing mail configuration does not reveal account existence.
+    try:
+        mail_service = gmail.service()
+    except Exception as exc:
+        raise HTTPException(503, "La récupération par e-mail n’est pas disponible actuellement.") from exc
+    reset = auth.request_password_reset(data.email)
+    if reset:
+        recipient, token = reset
+        base_url = env("AZUR_PUBLIC_URL", "https://hotel-azur.vercel.app").rstrip("/")
+        link = f"{base_url}/#reset={token}"
+        try:
+            gmail.send_email(recipient, "Réinitialisation du mot de passe — Hôtel Azur",
+                             "Une demande de réinitialisation a été faite pour votre compte Hôtel Azur.\n\n"
+                             f"Choisissez un nouveau mot de passe en ouvrant ce lien (valable {auth.PASSWORD_RESET_TTL // 60} minutes) :\n{link}\n\n"
+                             "Si vous n’êtes pas à l’origine de cette demande, ignorez ce message.", svc=mail_service)
+        except Exception:
+            with database.connect() as db:
+                database.log(db, "WARN", "ECHEC_ENVOI_RESET_MDP", "L’e-mail de réinitialisation n’a pas pu être envoyé.")
+    return {"ok": True, "message": "Si un compte correspond à cette adresse, un lien de réinitialisation vient d’être envoyé."}
+
+
+@app.post("/api/auth/password-reset/confirm")
+def confirm_password_reset(data: PasswordResetInput):
+    auth.reset_password(data.token, data.password)
     return {"ok": True}
 
 

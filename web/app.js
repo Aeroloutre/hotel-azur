@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { view: "home", overview: null, requests: [], reservations: [], reservationPage: 1, journal: [], upcomingPage: 1, upcomingTotal: 0, health: null, user: null };
+const state = { view: "home", overview: null, requests: [], reservations: [], reservationPage: 1, journal: [], upcomingPage: 1, upcomingTotal: 0, health: null, user: null, resetToken: null };
 let hotelFactsPreserved = {};
 const viewNames = {home:"Vue d’ensemble",requests:"Demandes",reservations:"Réservations",quotes:"Devis",assistant:"Pilote IA",history:"Historique",upcoming:"Réservations à venir",knowledge:"Référentiel hôtel",services:"Restaurant & Spa",journal:"Journal d’activité"};
 
@@ -52,6 +52,7 @@ async function api(path, options={}) {
 }
 function showAuth(setup=false, signup=false, invitationsAvailable=false) {
   $("app").classList.add("hidden"); $("auth").classList.remove("hidden");
+  $("authForm").classList.remove("hidden"); $("resetRequestForm").classList.add("hidden"); $("resetPasswordForm").classList.add("hidden");
   const needsCode=setup||signup;
   $("codeWrap").classList.toggle("hidden",!needsCode);
   $("codeWrap").firstChild.textContent=setup?"Code de première configuration": "Code d’invitation";
@@ -63,9 +64,20 @@ function showAuth(setup=false, signup=false, invitationsAvailable=false) {
   $("authForm").dataset.setup=setup?"1":"0";
   $("authForm").dataset.signup=signup?"1":"0";
   $("authModeToggle").classList.toggle("hidden",setup||!invitationsAvailable);
+  $("authModeToggle").dataset.available=invitationsAvailable?"1":"0";
   $("authModeToggle").textContent=signup?"← Retour à la connexion":"Créer un compte avec un code d’invitation";
+  $("forgotPasswordToggle").classList.toggle("hidden",setup||signup);
+}
+function showPasswordReset(token) {
+  state.resetToken=token; $("auth").classList.remove("hidden"); $("app").classList.add("hidden");
+  $("authTitle").textContent="Réinitialiser le mot de passe";
+  $("authCopy").textContent="Choisis un nouveau mot de passe d’au moins 12 caractères.";
+  $("authForm").classList.add("hidden"); $("authModeToggle").classList.add("hidden"); $("forgotPasswordToggle").classList.add("hidden");
+  $("resetRequestForm").classList.add("hidden"); $("resetPasswordForm").classList.remove("hidden"); $("authMessage").textContent="";
 }
 async function boot() {
+  const resetToken=new URLSearchParams(location.hash.slice(1)).get("reset");
+  if(resetToken){history.replaceState(null,"",location.pathname+location.search);showPasswordReset(resetToken);return;}
   try {
     const status=await api("/api/auth/status");
     if(status.setup_required){showAuth(true,false,false);return;}
@@ -83,6 +95,10 @@ $("authForm").addEventListener("submit",async event=>{
   } catch(error){$("authMessage").textContent=error.message;}
 });
 $("authModeToggle").addEventListener("click",()=>showAuth(false,$("authForm").dataset.signup!=="1",true));
+$("forgotPasswordToggle").addEventListener("click",()=>{$("authTitle").textContent="Mot de passe oublié";$("authCopy").textContent="Indique l’adresse liée à ton compte. Si un compte correspond, un lien valable 30 minutes sera envoyé.";$("resetEmail").value=$("email").value;$("authForm").classList.add("hidden");$("authModeToggle").classList.add("hidden");$("forgotPasswordToggle").classList.add("hidden");$("resetRequestForm").classList.remove("hidden");$("authMessage").textContent="";});
+$("resetRequestBack").addEventListener("click",()=>showAuth(false,false,$("authModeToggle").dataset.available==="1"));
+$("resetRequestForm").addEventListener("submit",async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;$("authMessage").textContent="";try{const result=await api("/api/auth/password-reset/request",{method:"POST",body:JSON.stringify({email:$("resetEmail").value.trim()})});$("authMessage").textContent=result.message;}catch(error){$("authMessage").textContent=error.message;}finally{button.disabled=false;}});
+$("resetPasswordForm").addEventListener("submit",async event=>{event.preventDefault();$("authMessage").textContent="";if($("newPassword").value!==$("confirmNewPassword").value){$("authMessage").textContent="Les deux mots de passe ne correspondent pas.";return;}const button=event.submitter;button.disabled=true;try{await api("/api/auth/password-reset/confirm",{method:"POST",body:JSON.stringify({token:state.resetToken,password:$("newPassword").value})});state.resetToken=null;showAuth(false,false,true);$("authMessage").textContent="Ton mot de passe a été modifié. Tu peux te connecter.";}catch(error){$("authMessage").textContent=error.message;}finally{button.disabled=false;}});
 $("logout").addEventListener("click",async()=>{try{await api("/api/auth/logout",{method:"POST"});}catch{}location.reload();});
 
 $("inviteMember").addEventListener("click",()=>{$("inviteEmail").value="";$("inviteCode").value="";$("inviteResult").classList.add("hidden");$("inviteMessage").textContent="";$("inviteModal").classList.remove("hidden");});

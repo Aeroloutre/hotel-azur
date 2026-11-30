@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 
 from app import auth, database
 
@@ -48,6 +48,21 @@ class InvitationTests(unittest.TestCase):
             db.execute("UPDATE account_invitations SET expires_at=0 WHERE email='esteban@example.com'")
         with self.assertRaises(HTTPException):
             auth.register_invited_account("esteban@example.com", "valid-password-123", code)
+
+    def test_password_reset_token_is_single_use_and_changes_password(self):
+        result = auth.request_password_reset("owner@example.com")
+        self.assertIsNotNone(result)
+        email, token = result
+        self.assertEqual(email, "owner@example.com")
+        auth.reset_password(token, "replacement-password-456")
+        with self.assertRaises(HTTPException):
+            auth.reset_password(token, "another-replacement-789")
+        with self.assertRaises(HTTPException):
+            auth.login("owner@example.com", "owner-password-123", Response())
+        auth.login("owner@example.com", "replacement-password-456", Response())
+
+    def test_password_reset_request_does_not_disclose_unknown_accounts(self):
+        self.assertIsNone(auth.request_password_reset("unknown@example.com"))
 
 
 if __name__ == "__main__":

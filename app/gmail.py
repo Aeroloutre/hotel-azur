@@ -222,6 +222,16 @@ def _raw_reply(email: IncomingEmail, text: str, attachments: list[tuple[str, byt
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
+def send_email(recipient: str, subject: str, text: str, svc=None) -> None:
+    """Send an explicit account-security message through the configured Gmail account."""
+    outgoing = EmailMessage(policy=policy.SMTP)
+    outgoing["To"] = recipient
+    outgoing["Subject"] = Header(subject, "utf-8")
+    outgoing.set_content(text)
+    raw = base64.urlsafe_b64encode(outgoing.as_bytes()).decode("ascii").rstrip("=")
+    (svc or service()).users().messages().send(userId="me", body={"raw": raw}).execute()
+
+
 def _existing_draft(svc, email: IncomingEmail) -> str | None:
     """A draft already replying to this exact message in this thread (avoids duplicates)."""
     page = svc.users().drafts().list(userId="me", maxResults=100).execute()

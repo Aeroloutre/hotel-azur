@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7fb">
+  <meta name="referrer" content="no-referrer">
   <title>Hôtel Azur — Réception</title>
   <link rel="stylesheet" href="/static/styles.css?v=7.2.0">
 </head>
@@ -19,6 +20,17 @@
         <label>Adresse e-mail<input id="email" type="email" autocomplete="username" required></label>
         <label>Mot de passe<input id="password" type="password" autocomplete="current-password" minlength="12" required></label>
         <button class="button primary" id="authSubmit">Ouvrir mon espace</button>
+      </form>
+      <button id="forgotPasswordToggle" class="text-button auth-mode-toggle" type="button">Mot de passe oublié ?</button>
+      <form id="resetRequestForm" class="stack-form hidden">
+        <label>Adresse e-mail<input id="resetEmail" type="email" autocomplete="email" required></label>
+        <button class="button primary">Recevoir un lien de réinitialisation</button>
+        <button id="resetRequestBack" class="text-button" type="button">Retour à la connexion</button>
+      </form>
+      <form id="resetPasswordForm" class="stack-form hidden">
+        <label>Nouveau mot de passe<input id="newPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+        <label>Confirmer le mot de passe<input id="confirmNewPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+        <button class="button primary">Modifier le mot de passe</button>
       </form>
       <button id="authModeToggle" class="text-button auth-mode-toggle hidden" type="button">Créer un compte avec un code d’invitation</button>
       <p id="authMessage" class="form-message"></p>
