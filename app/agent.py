@@ -299,7 +299,8 @@ def write(email: EmailInput, analysis: dict, facts: dict, attachment_names: list
     }
 
 
-_PRIVATE_DETAIL_KEYS = re.compile(r"prix|tarif|amount|montant|total|taxe|cents?|remise|discount|devis_joint|attachment|nom_fichier", re.I)
+_PRIVATE_DETAIL_KEYS = re.compile(r"prix|tarif|amount|montant|total|taxe|cents?|remise|discount|devis_joint|attachment|nom_fichier|season|saison", re.I)
+_SEASON_LEAK = re.compile(r"\b(?:basse|haute)\s+saison\b|\b(?:low|high)\s+season\b", re.I)
 
 
 def _writer_facts(facts: dict, attachment_names: list[str]) -> dict:
@@ -312,7 +313,7 @@ def _writer_facts(facts: dict, attachment_names: list[str]) -> dict:
             return [clean for v in value if (clean := safe(v)) is not None]
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             return None
-        if isinstance(value, str) and re.search(r"\d", value):
+        if isinstance(value, str) and (re.search(r"\d", value) or _SEASON_LEAK.search(value)):
             return None
         return value
 
@@ -325,7 +326,7 @@ def _writer_facts(facts: dict, attachment_names: list[str]) -> dict:
             continue
         offers = []
         if option.get("offre_appliquee") == "FOURTH_NIGHT":
-            offers.append("quatrième nuit offerte pour un séjour individuel d'au moins quatre nuits entièrement en basse saison")
+            offers.append("quatrième nuit offerte pour un séjour individuel admissible")
         upgrade = option.get("surclassement_possible") if option.get("offre_appliquee") == "UPGRADE" else None
         if upgrade:
             offers.append(f"surclassement proposé vers {upgrade}, sous réserve de confirmation finale par l'équipe")
@@ -625,6 +626,8 @@ def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInpu
         issues.append("Le brouillon contient un chiffre qui n'est ni une date, ni un horaire, ni une quantité fournie par le client.")
     if _CURRENCY.search(reply):
         issues.append("Le brouillon mentionne une devise ou un prix; les tarifs doivent rester hors du mail.")
+    if _SEASON_LEAK.search(reply):
+        issues.append("Le brouillon révèle une classification de saison réservée à l'équipe.")
     normalized_reply = normalise(reply).casefold()
     if any(name.casefold() in normalized_reply or re.sub(r"\.[^.]+$", "", name).casefold() in normalized_reply
            for name in attachment_names if name):
@@ -737,7 +740,7 @@ def prepare(email: EmailInput, today: date | None = None, request_id: int | None
         issues = check(reply, facts, names, email, analysis, writer_metadata)
         analysis["quality_review"]["offer_completion_used"] = True
         analysis["quality_review"]["final_issues"] = issues
-    sensitive_issues = ("contient un chiffre", "mentionne une devise", "révèle le nom d'un fichier")
+    sensitive_issues = ("contient un chiffre", "mentionne une devise", "révèle le nom d'un fichier", "classification de saison")
     if any(any(marker in issue for marker in sensitive_issues) for issue in issues):
         reply = _safe_reply(analysis.get("language", "fr"), hotel_name)
         issues = check(reply, facts, names, email, analysis, None)

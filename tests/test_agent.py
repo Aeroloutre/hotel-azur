@@ -187,6 +187,13 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(agent.check("Bonjour, votre séjour du 10 janvier 2027 au 14 janvier 2027 pour 2 personnes est noté. Merci !", facts, [], email), [])
         self.assertTrue(agent.check("Bonjour, le séjour est proposé à 1 300 € pour vous. Merci beaucoup !", facts, [], email))
 
+    def test_season_classification_is_internal_and_never_allowed_in_reply(self):
+        email = EmailInput("s", "Je souhaite séjourner à l'hôtel.")
+        self.assertTrue(agent.check("Votre séjour a lieu en basse saison, le devis est joint. Merci beaucoup.", {}, [], email))
+        visible_facts = agent._writer_facts({"hotel": {"saisons": ["haute saison"],
+                                                         "offres": "quatrième nuit offerte en basse saison"}}, [])
+        self.assertNotIn("saison", json.dumps(visible_facts, ensure_ascii=False).casefold())
+
     def test_promise_to_confirm_later_is_not_a_confirmation(self):
         email = EmailInput("s", "b")
         self.assertEqual(agent.check("Notre équipe vous confirmera la réservation dès réception de votre accord, avec plaisir.", {}, [], email), [])
