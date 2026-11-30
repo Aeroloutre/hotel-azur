@@ -288,7 +288,7 @@ def write(email: EmailInput, analysis: dict, facts: dict, attachment_names: list
     messages = [
         {"role": "system", "content": prompts.WRITER.format(hotel_name=hotel_name, location=location, language=analysis.get("language", "fr"))},
         {"role": "user", "content": prompts.WRITER_USER.format(
-            facts=json.dumps({**facts, "attachments": attachment_names}, ensure_ascii=False, separators=(",", ":")),
+            facts=json.dumps(_writer_facts(facts, attachment_names), ensure_ascii=False, separators=(",", ":")),
             history=history, subject=email.subject, sender=email.sender_name or email.sender_email, body=email.body,
             analysis=json.dumps(public_analysis, ensure_ascii=False))},
     ]
@@ -312,6 +312,43 @@ def write(email: EmailInput, analysis: dict, facts: dict, attachment_names: list
     }
 
 
+_PRIVATE_DETAIL_KEYS = re.compile(r"prix|tarif|amount|montant|total|taxe|cents?|remise|discount|devis_joint|attachment|nom_fichier", re.I)
+
+
+def _writer_facts(facts: dict, attachment_names: list[str]) -> dict:
+    """Keep useful qualitative facts while withholding prices and file names from the writer."""
+    def safe(value):
+        if isinstance(value, dict):
+            return {str(k): clean for k, v in value.items()
+                    if not _PRIVATE_DETAIL_KEYS.search(str(k)) and (clean := safe(v)) is not None}
+        if isinstance(value, list):
+            return [clean for v in value if (clean := safe(v)) is not None]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return None
+        if isinstance(value, str) and re.search(r"\d", value):
+            return None
+        return value
+
+    cleaned = safe(facts) or {}
+    descriptions = []
+    for name in attachment_names:
+        lowered = name.casefold()
+        if lowered.startswith("devis_"):
+            label = "devis indicatif"
+        elif "restaurant" in lowered:
+            label = "carte du restaurant"
+        elif "spa" in lowered:
+            label = "carte du spa"
+        elif "chambres" in lowered:
+            label = "descriptif des chambres"
+        else:
+            label = "document d'information"
+        if label not in descriptions:
+            descriptions.append(label)
+    cleaned["documents_joints"] = descriptions
+    return cleaned
+
+
 def clean_reply(text: str) -> str:
     text = re.sub(r"^\s*(objet|subject)\s*:.*\n+", "", text.strip(), flags=re.I)
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
@@ -322,6 +359,7 @@ def clean_reply(text: str) -> str:
 
 _AMOUNT = re.compile(r"(\d{1,3}(?:[   .]\d{3})+|\d+)(?:[,.](\d{1,2}))?\s?(?:€|eur\b|euros?\b)", re.I)
 _NUMBER = re.compile(r"\d{1,3}(?:[   ]\d{3})+(?:,\d{1,2})?|\d+(?:[,.]\d{1,2})?")
+_CURRENCY = re.compile(r"(?:€|\bEUR\b|\beuros?\b|\bdollars?\b)", re.I)
 _CONFIRMATION = re.compile(
     r"(r[ée]servation|chambre|s[ée]jour)\s+(est\s+|a [ée]t[ée]\s+)?(bien\s+)?(confirm[ée]e?|bloqu[ée]e?|garantie?)\b"
     r"|nous avons (bien\s+)?(r[ée]serv[ée]|bloqu[ée])"
@@ -516,6 +554,14 @@ def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInpu
     issues = []
     if len(reply) < 40:
         issues.append("La réponse est vide ou trop courte.")
+    if re.search(r"\d", reply):
+        issues.append("Le brouillon contient des chiffres : les détails chiffrés doivent rester hors du mail.")
+    if _CURRENCY.search(reply):
+        issues.append("Le brouillon mentionne une devise ou un prix; les tarifs doivent rester hors du mail.")
+    normalized_reply = normalise(reply).casefold()
+    if any(name.casefold() in normalized_reply or re.sub(r"\.[^.]+$", "", name).casefold() in normalized_reply
+           for name in attachment_names if name):
+        issues.append("Le brouillon révèle le nom d'un fichier joint.")
     allowed = allowed_amounts(json.dumps(facts, ensure_ascii=False), email.body, " ".join(m["text"] for m in email.history))
     invented = sorted({m.group(0).strip() for m in _AMOUNT.finditer(reply) if _norm_amount(m.group(1), m.group(2)) not in allowed})
     if invented:
@@ -562,6 +608,16 @@ def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInpu
     return issues
 
 
+def _safe_reply(language: str, hotel_name: str) -> str:
+    """Fail closed if the model keeps exposing figures or attachment filenames after revision."""
+    if str(language or "fr").lower().startswith("fr"):
+        return ("Bonjour,\n\nNous avons bien pris note de votre demande. Notre équipe vérifie les éléments nécessaires "
+                "et reviendra vers vous avec une réponse adaptée.\n\nBien cordialement,\nL’équipe de réception de "
+                f"{hotel_name}")
+    return ("Hello,\n\nWe have noted your request. Our team is checking the relevant details and will get back to you "
+            "with a tailored reply.\n\nKind regards,\nThe reception team at " + hotel_name)
+
+
 # --------------------------------------------------------------------------- orchestration
 
 def prepare(email: EmailInput, today: date | None = None, request_id: int | None = None, persist: bool = True) -> Draft:
@@ -603,6 +659,12 @@ def prepare(email: EmailInput, today: date | None = None, request_id: int | None
                                       "structured_output": writer_metadata.get("structured", False),
                                       "question_coverage": writer_metadata.get("question_coverage") or [],
                                       "fact_claims": writer_metadata.get("fact_claims") or []}
+    sensitive_issues = ("contient des chiffres", "mentionne une devise", "révèle le nom d'un fichier")
+    if any(any(marker in issue for marker in sensitive_issues) for issue in issues):
+        reply = _safe_reply(analysis.get("language", "fr"), hotel_name)
+        issues = check(reply, facts, names, email, analysis, None)
+        analysis["quality_review"]["safe_fallback_used"] = True
+        analysis["quality_review"]["final_issues"] = issues
     analysis["models"]["writer"] = writer_model
     draft.reply, draft.attachments, draft.issues, draft.facts = reply, attachments, issues, facts
     return draft
