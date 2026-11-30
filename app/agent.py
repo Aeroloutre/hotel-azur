@@ -330,6 +330,24 @@ def _writer_facts(facts: dict, attachment_names: list[str]) -> dict:
         return value
 
     cleaned = safe(facts) or {}
+    # Reintroduce only eligible, qualitative offer information. The price breakdown
+    # stays in the attached quote; the writer still needs to know which offer applies.
+    offer_options = []
+    for option in (facts.get("stay_check") or {}).get("options", []):
+        if not isinstance(option, dict) or not option.get("disponible"):
+            continue
+        choices = option.get("offer_choice_for_client") or {}
+        offers = []
+        if option.get("remise_quatrieme_nuit") or choices.get("quatrieme_nuit_offerte"):
+            offers.append("quatrième nuit offerte pour un séjour individuel d'au moins quatre nuits entièrement en basse saison")
+        upgrade = option.get("surclassement_possible") or choices.get("surclassement", {}).get("categorie")
+        if upgrade:
+            offers.append(f"surclassement possible vers {upgrade} dès quatre nuits, sous réserve de validation de disponibilité par l'équipe")
+        if len(offers) > 1 or choices.get("regle"):
+            offers.append("avantages au choix du client, non cumulables")
+        offer_options.append({"categorie": option.get("categorie"), "offres_applicables": offers})
+    if offer_options:
+        cleaned["options_et_offres"] = offer_options
     descriptions = []
     for name in attachment_names:
         lowered = name.casefold()
@@ -385,6 +403,17 @@ _TEXT_RANGE_MONTH_FIRST = re.compile(rf"\b({_MONTH_PATTERN})\s+(\d{{1,2}})(?:\s*
 _TIME_CLAIM = re.compile(r"\b(\d{1,2})[:h](\d{2})(?!\s*(?:a\.?m\.?|p\.?m\.?))\b")
 _TIME_12H_CLAIM = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b")
 _QUANTITY_CLAIM = re.compile(r"\b(\d{1,4}(?:[,.]\d+)?)\s*(adultes?|adults?|enfants?|children?|personnes?|people|guests?|chambres?|rooms?|nuits?|nights?|ans?|years?|heures?|hours?|h|m2|places?|stars?|etoiles?|bebes?|babies)\b")
+
+
+def _allowed_reply_numbers(*texts: str) -> set[float]:
+    """Numbers may appear only when they are dates, times or quantities supplied by the client."""
+    contextual = []
+    for text in texts:
+        contextual.extend(match.group(0) for pattern in
+                          (_ISO_DATE, _NUMERIC_DATE, _TEXT_RANGE, _TEXT_DATE, _TEXT_RANGE_MONTH_FIRST,
+                           _TIME_CLAIM, _TIME_12H_CLAIM, _QUANTITY_CLAIM)
+                          for match in pattern.finditer(normalise(text)))
+    return {_norm_amount(token) for value in contextual for token in _NUMBER.findall(value)}
 
 
 def _norm_amount(integer: str, decimals: str | None = None) -> float:
@@ -487,6 +516,35 @@ def _contains_evidence(reply: str, evidence: str) -> bool:
     return bool(cleaned) and cleaned in " ".join(normalise(reply).split())
 
 
+def _eligible_offers(facts: dict) -> tuple[bool, list[str]]:
+    fourth = False
+    upgrades = []
+    for option in (facts.get("stay_check") or {}).get("options", []):
+        if not isinstance(option, dict) or not option.get("disponible"):
+            continue
+        choices = option.get("offer_choice_for_client") or {}
+        fourth |= bool(option.get("remise_quatrieme_nuit") or choices.get("quatrieme_nuit_offerte"))
+        upgrade = option.get("surclassement_possible") or choices.get("surclassement", {}).get("categorie")
+        if upgrade and upgrade not in upgrades:
+            upgrades.append(upgrade)
+    return fourth, upgrades
+
+
+def _offer_addendum(facts: dict, reply: str) -> str:
+    """Ensure eligible low-season offers are not silently omitted by the model."""
+    fourth, upgrades = _eligible_offers(facts)
+    normalized = normalise(reply)
+    missing = []
+    if fourth and not _FOURTH_NIGHT.search(reply):
+        missing.append("La quatrième nuit est offerte pour ce séjour.")
+    if upgrades and not re.search(r"\b(?:surclassement|upgrade)\b", normalized):
+        targets = " ou ".join(upgrades)
+        missing.append(f"Un surclassement vers {targets} peut aussi être étudié, sous réserve de confirmation de disponibilité par notre équipe.")
+    if fourth and upgrades and not re.search(r"non.?cumul|au choix|cannot be combined|choose one", normalized):
+        missing.append("Ces avantages sont au choix et ne sont pas cumulables.")
+    return " ".join(missing)
+
+
 def _structured_issues(reply: str, facts: dict, analysis: dict, metadata: dict | None) -> list[str]:
     questions = analysis.get("questions") or []
     if not metadata or not metadata.get("structured"):
@@ -554,8 +612,10 @@ def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInpu
     issues = []
     if len(reply) < 40:
         issues.append("La réponse est vide ou trop courte.")
-    if re.search(r"\d", reply):
-        issues.append("Le brouillon contient des chiffres : les détails chiffrés doivent rester hors du mail.")
+    permitted_numbers = _allowed_reply_numbers(email.body, *(m.get("text", "") for m in email.history),
+                                               json.dumps(analysis or {}, ensure_ascii=False))
+    if any(_norm_amount(number) not in permitted_numbers for number in _NUMBER.findall(reply)):
+        issues.append("Le brouillon contient un chiffre qui n'est ni une date, ni un horaire, ni une quantité fournie par le client.")
     if _CURRENCY.search(reply):
         issues.append("Le brouillon mentionne une devise ou un prix; les tarifs doivent rester hors du mail.")
     normalized_reply = normalise(reply).casefold()
@@ -594,6 +654,13 @@ def check(reply: str, facts: dict, attachment_names: list[str], email: EmailInpu
         if options and not any(option.get("remise_quatrieme_nuit") or (option.get("offer_choice_for_client") or {}).get("quatrieme_nuit_offerte")
                                for option in options if isinstance(option, dict)):
             issues.append("La quatrième nuit offerte est annoncée sans être applicable dans les options calculées.")
+    fourth_eligible, upgrade_categories = _eligible_offers(facts)
+    if fourth_eligible and not _FOURTH_NIGHT.search(reply):
+        issues.append("Une quatrième nuit offerte applicable n'est pas présentée au client.")
+    if upgrade_categories and not re.search(r"\b(?:surclassement|upgrade)\b", reply, re.I):
+        issues.append("Un surclassement applicable n'est pas présenté au client.")
+    if fourth_eligible and upgrade_categories and not re.search(r"non.?cumul|au choix|cannot be combined|choose one", normalise(reply)):
+        issues.append("Les deux offres applicables doivent être présentées comme un choix non cumulable.")
     if re.search(r"\b(?:surclassement|upgrade)\b", reply, re.I) and (facts.get("stay_check") or {}).get("options"):
         options = (facts.get("stay_check") or {}).get("options", [])
         upgrade_supported = any(option.get("surclassement_possible") or (option.get("offer_choice_for_client") or {}).get("surclassement")
@@ -659,7 +726,13 @@ def prepare(email: EmailInput, today: date | None = None, request_id: int | None
                                       "structured_output": writer_metadata.get("structured", False),
                                       "question_coverage": writer_metadata.get("question_coverage") or [],
                                       "fact_claims": writer_metadata.get("fact_claims") or []}
-    sensitive_issues = ("contient des chiffres", "mentionne une devise", "révèle le nom d'un fichier")
+    offer_addendum = _offer_addendum(facts, reply)
+    if offer_addendum:
+        reply = reply.rstrip() + "\n\n" + offer_addendum
+        issues = check(reply, facts, names, email, analysis, writer_metadata)
+        analysis["quality_review"]["offer_completion_used"] = True
+        analysis["quality_review"]["final_issues"] = issues
+    sensitive_issues = ("contient un chiffre", "mentionne une devise", "révèle le nom d'un fichier")
     if any(any(marker in issue for marker in sensitive_issues) for issue in issues):
         reply = _safe_reply(analysis.get("language", "fr"), hotel_name)
         issues = check(reply, facts, names, email, analysis, None)

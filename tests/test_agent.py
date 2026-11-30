@@ -54,16 +54,16 @@ class DbCase(unittest.TestCase):
         self.env.stop()
         self.temp.cleanup()
 
-    def run_agent(self, data: dict, replies: list[str], body: str = "Bonjour, une Standard du 10 au 13 janvier pour 2 adultes ?"):
+    def run_agent(self, data: dict, replies: list[str], body: str = "Bonjour, une Standard du 10 au 13 janvier pour 2 adultes ?", persist: bool = True):
         fake = ScriptedLLM(data, replies)
         with patch.object(llm, "chat_json", fake.chat_json), patch.object(llm, "chat", fake.chat):
-            draft = agent.prepare(EmailInput("Séjour janvier", body, "Camille", "camille@example.com"), TODAY)
+            draft = agent.prepare(EmailInput("Séjour janvier", body, "Camille", "camille@example.com"), TODAY, persist=persist)
         return draft, fake
 
 
 class AgentTests(DbCase):
     def test_complete_request_gets_exact_quote_and_pdf(self):
-        draft, fake = self.run_agent(analysis(), ["Bonjour Camille,\n\nVotre séjour de trois nuits en Standard revient à 375 € taxe de séjour comprise. Le devis est en pièce jointe.\n\nL’équipe de réception"])
+        draft, fake = self.run_agent(analysis(), ["Bonjour Camille,\n\nVotre séjour en Standard est disponible. Le devis indicatif est joint.\n\nL’équipe de réception"])
         option = draft.facts["stay_check"]["options"][0]
         self.assertEqual(option["total"], "375 €")  # 3 × 120 € + 2 adults × 3 nights × 2,50 €
         self.assertEqual(option["taxe_de_sejour"], "15 €")
@@ -74,14 +74,14 @@ class AgentTests(DbCase):
         with database.connect() as db:
             self.assertEqual(db.execute("SELECT total_cents FROM quotes").fetchone()["total_cents"], 37500)
 
-    def test_invented_amount_triggers_one_rewrite_with_the_reason(self):
+    def test_any_price_in_email_triggers_rewrite_and_fails_closed_if_repeated(self):
         draft, fake = self.run_agent(analysis(), [
             "Bonjour,\n\nLe séjour vous coûtera 340 € et le devis est ci-joint.\n\nBien à vous",
-            "Bonjour,\n\nLe séjour revient à 375 € ; le devis est ci-joint.\n\nBien à vous"])
+            "Bonjour,\n\nLe séjour revient à 375 € ; le devis est ci-joint.\n\nBien à vous"], persist=False)
         self.assertEqual(len(fake.writer_calls), 2)
-        self.assertIn("340 €", fake.writer_calls[1][-1]["content"])
         self.assertEqual(draft.issues, [])
-        self.assertIn("375 €", draft.reply)
+        self.assertNotRegex(draft.reply, r"\d|€|euros?")
+        self.assertTrue(draft.analysis["quality_review"]["safe_fallback_used"])
 
     def test_booking_confirmation_and_fake_attachment_are_flagged(self):
         reply = "Bonjour,\n\nVotre réservation est confirmée, vous trouverez le récapitulatif ci-joint.\n\nCordialement"
@@ -128,6 +128,25 @@ class AgentTests(DbCase):
         option = draft.facts["stay_check"]["options"][0]
         self.assertEqual(option["remise_quatrieme_nuit"], "240 €")
 
+    def test_numeric_dates_and_eligible_low_season_offers_reach_the_writer(self):
+        body = "Je souhaite une chambre Supérieure du 10 janvier 2027 au 14 janvier 2027 pour 2 personnes."
+        draft, fake = self.run_agent(
+            analysis(room_type="SUPERIEURE", departure="2027-01-14", adults=2),
+            ["Bonjour, votre séjour du 10 janvier 2027 au 14 janvier 2027 est disponible. Le devis indicatif est joint.",
+             "Bonjour, votre séjour du 10 janvier 2027 au 14 janvier 2027 est disponible. Le devis indicatif est joint."],
+            body, persist=False)
+        self.assertEqual(draft.issues, [])
+        self.assertIn("10 janvier 2027 au 14 janvier 2027", draft.reply)
+        self.assertIn("quatrième nuit est offerte", draft.reply)
+        self.assertIn("surclassement vers Suite Vue Mer", draft.reply)
+        self.assertIn("pas cumulables", draft.reply)
+        self.assertTrue(draft.analysis["quality_review"]["offer_completion_used"])
+        writer_facts = json.loads(fake.writer_calls[0][1]["content"].split("FAITS (seule source autorisée) :\n", 1)[1].split("\n\nHISTORIQUE", 1)[0])
+        self.assertIn("options_et_offres", writer_facts)
+        offers = writer_facts["options_et_offres"][0]["offres_applicables"]
+        self.assertTrue(any("quatrième nuit offerte" in offer for offer in offers))
+        self.assertTrue(any("surclassement possible" in offer for offer in offers))
+
     def test_two_possible_periods_are_both_priced_with_one_quote_each(self):
         data = analysis(arrival="2027-07-04", departure="2027-07-07", other_date_options=[{"arrival": "2027-07-11", "departure": "2027-07-14"}])
         draft, _ = self.run_agent(data, ["Bonjour,\n\nLes deux périodes sont disponibles, à 555 € chacune ; les deux devis sont en pièce jointe.\n\nBien à vous"])
@@ -161,11 +180,11 @@ class AgentTests(DbCase):
 
 
 class CheckTests(unittest.TestCase):
-    def test_amounts_from_facts_or_client_email_are_allowed(self):
-        email = EmailInput("s", "Notre budget est de 1 500 €.")
+    def test_numeric_dates_are_allowed_but_amounts_are_not(self):
+        email = EmailInput("s", "Du 10 janvier 2027 au 14 janvier 2027 pour 2 personnes.")
         facts = {"total": "1 234,50 €"}
-        self.assertEqual(agent.check("Bonjour, le total est de 1 234,50 €, dans votre budget de 1 500 €. Merci beaucoup !", facts, [], email), [])
-        self.assertTrue(agent.check("Bonjour, le total est de 1 300 € pour votre séjour, merci beaucoup !", facts, [], email))
+        self.assertEqual(agent.check("Bonjour, votre séjour du 10 janvier 2027 au 14 janvier 2027 pour 2 personnes est noté. Merci !", facts, [], email), [])
+        self.assertTrue(agent.check("Bonjour, le séjour est proposé à 1 300 € pour vous. Merci beaucoup !", facts, [], email))
 
     def test_promise_to_confirm_later_is_not_a_confirmation(self):
         email = EmailInput("s", "b")
@@ -238,7 +257,7 @@ class InboxTests(DbCase):
         email = IncomingEmail("m1", "t1", "<m1@x>", "Hôtel Azur — séjour", "Camille", "camille@example.com",
                               "camille@example.com", "Une Standard du 10 au 13 janvier pour 2 adultes ?")
         fake_gmail = FakeGmail(email)
-        fake_llm = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nVoici votre devis de 375 €, en pièce jointe.\n\nL’équipe"])
+        fake_llm = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nLe devis indicatif est joint pour votre séjour.\n\nL’équipe"])
         with patch.object(inbox, "gmail", fake_gmail), patch.object(llm, "chat_json", fake_llm.chat_json), \
                 patch.object(llm, "chat", fake_llm.chat):
             first = inbox.process_inbox()
@@ -247,7 +266,7 @@ class InboxTests(DbCase):
         self.assertEqual((second["drafts"], second["skipped"]), (0, 1))
         self.assertEqual(len(fake_gmail.drafts), 1)
         text, names = fake_gmail.drafts["d1"]
-        self.assertIn("375 €", text)
+        self.assertNotRegex(text, r"\d|€|euros?")
         self.assertTrue(names[0].startswith("Devis_AZ-"))
         with database.connect() as db:
             row = db.execute("SELECT status,client_id,analysis_json FROM requests").fetchone()
@@ -259,7 +278,7 @@ class InboxTests(DbCase):
         email = IncomingEmail("m1", "t1", "<m1@x>", "Hôtel Azur — séjour", "Camille", "camille@example.com",
                               "camille@example.com", "Une Standard du 10 au 13 janvier pour 2 adultes ?")
         gmail_before_restart = FakeGmail(email)
-        llm_before_restart = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nVoici votre devis de 375 €, en pièce jointe.\n\nL’équipe"])
+        llm_before_restart = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nLe devis indicatif est joint pour votre séjour.\n\nL’équipe"])
         with patch.object(inbox, "gmail", gmail_before_restart), patch.object(llm, "chat_json", llm_before_restart.chat_json), \
                 patch.object(llm, "chat", llm_before_restart.chat):
             first = inbox.process_inbox()
@@ -308,7 +327,7 @@ class InboxTests(DbCase):
                 (email.subject, email.body),
             )
         fake_gmail = FakeGmail(email)
-        fake_llm = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nVoici votre devis de 375 €, en pièce jointe.\n\nL’équipe"])
+        fake_llm = ScriptedLLM(analysis(), ["Bonjour Camille,\n\nLe devis indicatif est joint pour votre séjour.\n\nL’équipe"])
         with patch.object(inbox, "gmail", fake_gmail), patch.object(llm, "chat_json", fake_llm.chat_json), \
                 patch.object(llm, "chat", fake_llm.chat):
             result = inbox.process_inbox()
